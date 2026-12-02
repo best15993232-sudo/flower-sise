@@ -30,9 +30,11 @@ aT 오픈API
 
 - 스프레드시트 (팀 구글 계정): https://docs.google.com/spreadsheets/d/11KsmH-FnXVe0QXAGwHX3x0XHGwuCdUkeVFDl0Z9o_js/edit
 - 웹 앱 주소: `js/config.js` 의 `API_URL`
-- 스크립트 파일 5개
+- 스크립트 파일 6개. `Setup.gs`, `Auction.gs`, `Watch.gs` 는 이 저장소 `apps-script/` 에 같은 내용을 둠 (진짜는 Apps Script 편집기. 고치면 양쪽 다 고침)
   - `Setup.gs`: 처음 설치(`setupAll`, 자동으로 이어서 진행, 상태는 설정 탭 27행), 자동 실행 걸기(`installAllTriggers`)
   - `Auction.gs`: aT에서 경매 자료 받기. 원자료 10블록, 추이원자료 24블록(8주), 이번주원자료 3블록
+    - 금요일 확정·월요일 다시 받기는 날짜 3개씩 나눠 숨긴 탭 `받는중_원자료`, `받는중_추이` 에 먼저 받고, 다 받은 뒤 한 번에 옮김 (`jobContinue` 가 1분 뒤 이어 함, 할 일은 스크립트 속성 `WEEK_JOB`). 한 번에 받으면 6분 제한에 걸려 2026-11-27·30 에 실패했음
+  - `Watch.gs`: 고장 알림 메일(`watchHealth`, 1시간마다). 비교 자료 빠짐, 주간 작업 실패·멈춤, 사이트 시세 파일 지연. 받는 사람은 스크립트 속성 `ALERT_EMAIL` (없으면 팀 계정). 시험은 `watchTest`
   - `PriceIndex.gs`: 모든 품목·품종 시세를 '시세집계' 탭에 미리 계산. 사이트가 읽는 `getPriceIndex`, `getCatalogDay`
   - `Api.gs`: 사이트 창구(`doGet`). 읽기 함수 4개만 열려 있음(`getDashboardData`, `getPriceIndex`, `getCatalogDay`, `getFlowerNews`). 첫 화면 주요 품목 목록 `DASH_MAIN`
   - `News.gs`: 구글 뉴스에서 꽃 시장 기사 찾기 (6시간 저장)
@@ -41,8 +43,9 @@ aT 오픈API
   - `updateTodayOnly`: 매일 8, 11, 14, 18시. 오늘 경매와 이번 주 경매
   - `fridayPublishWeek`: 금요일 12시, 16시. 이번 주를 '기준주'로 확정 (설정 B22)
   - `weeklyUpdate`: 월요일 5시. 원자료·추이 다시 받기 (금요일 확정이 실패했을 때 안전장치)
+  - `watchHealth`: 1시간마다. 고장 알림
   - 시세 집계는 자료를 받은 뒤 1분 뒤에 따로 돔 (`piDeferredRefresh`)
-- 설정 탭: B5 기준일, C8~C17 비교 날짜(이번 주, 지난주, 작년 같은 주, 오늘), 18~25행 마지막 갱신 시각과 상태, 27행 처음 설치 상태
+- 설정 탭: B5 기준일, C8~C17 비교 날짜(이번 주, 지난주, 작년 같은 주, 오늘), 18~25행 마지막 갱신 시각과 상태(23행 주간 작업: 진행 중, 완료, 보류, 실패), 27행 처음 설치 상태
 - 배포 규칙: 코드를 고친 뒤에는 **배포 > 배포 관리 > 수정(연필) > 버전 '새 버전'** 으로 올립니다.
   '새 배포'를 누르면 주소가 바뀌어 사이트가 끊깁니다. 웹 앱 액세스는 '모든 사용자' 그대로 둡니다.
 - 스프레드시트 파일 공유는 '제한됨'으로 둡니다. 웹 앱은 팀 계정 권한으로 돌아서 사이트에는 영향이 없습니다.
@@ -128,7 +131,9 @@ index.html 에서 자주 보는 곳
 ## 10. 문제가 생겼을 때
 
 - 시세가 안 바뀜: 스프레드시트 설정 탭 18~25행 시각과 상태 확인 → Apps Script 왼쪽 '실행' 기록에서 실패한 함수 확인
-- 금요일 확정이 안 됨 (설정 23행이 '완료'가 아님): 금요일 11시 이후 `fridayPublishWeek` 수동 실행
+- 금요일 확정이 안 됨 (설정 23행이 '완료'가 아님): 금요일 11시 이후 `fridayPublishWeek` 수동 실행. 다른 요일이면 메뉴 '원자료 갱신'
+- 설정 23행이 오래 '진행 중': 메뉴 '주간 작업 이어서 하기'. 꼬였으면 '주간 작업 취소' 후 다시
+- 알림 메일 '사이트 시세 파일 지연': GitHub 예약 작업이 밀린 것. Actions 탭에서 '시세 파일 미리 만들기' Run workflow
 - 추이원자료가 비었거나 이상함: 메뉴 '경매 데이터 > 추이원자료 처음부터 다시 받기' 후 '이어서 받기'를 끝날 때까지
 - 처음부터 다시 설치: `resetSetup` 실행 후 `setupAll`
 - Actions 가 403 으로 실패: 저장소 Settings > Actions > General > Workflow permissions 를 'Read and write' 로
