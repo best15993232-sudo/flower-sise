@@ -227,9 +227,9 @@ html{overflow-x:clip}
 .day-sum{display:grid;grid-template-columns:auto auto auto;justify-content:start;gap:8px 14px;align-items:baseline;margin:6px 0 14px;font-size:15px;color:var(--ink)}
 .day-sum span{color:var(--ink-2);font-size:13px}.day-sum b{text-align:right;font-variant-numeric:tabular-nums}
 .day-sum em{font-style:normal;font-size:13px;color:var(--ink-2);white-space:nowrap}.day-sum em .d{display:inline}.day-sum i.wd{font-style:normal}
-.detail>.day-sum{min-height:110px;align-content:center}.day-none{margin:6px 0 14px;font-size:14px;color:var(--ink-2)}
+.day-note{margin:2px 0 12px;font-size:14px;line-height:1.7;color:var(--ink-2)}.day-note span{display:block;white-space:nowrap}.day-none{margin:6px 0 14px;font-size:14px;color:var(--ink-2)}
 .r-diff .vs{display:block;font-size:11px;color:var(--ink-2);font-weight:400;line-height:1.1}
-.legend i.yl{background:none!important;border-top:2px dashed;height:0!important;border-radius:0!important;width:16px!important}
+.legend i.yl{background:none!important;border-top:3px solid;height:0!important;border-radius:2px!important;width:16px!important;vertical-align:middle}
 .kpis>div{padding:11px 14px;background:var(--paper-2);border:1px solid var(--line-2);border-radius:16px}
 .kpis span{display:block;font-size:12px;color:var(--ink-2)}
 .kpis b{display:block;font-size:16px;margin-top:2px}
@@ -419,7 +419,7 @@ html{overflow-x:clip}
  .detail{padding:2px 14px 16px 14px}
  .detail{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:4px}
  .detail>*{grid-column:1/-1}
- .detail>.kpis,.detail>.day-sum,.detail>.day-none{grid-column:1;grid-row:1;margin-bottom:14px;min-height:0;align-self:center}
+ .detail>.kpis,.detail>.day-sum,.detail>.day-none,.detail>.day-note{grid-column:1;grid-row:1;margin-bottom:14px;min-height:0;align-self:center}
  .day-sum{font-size:14px;gap:8px 10px}.day-sum span,.day-sum em{font-size:12.5px}.day-sum i.wd{display:none}
  .detail>.peel.in{grid-column:2;grid-row:1;align-self:center;float:none;width:92px;margin:0 -12px 10px 0}
  /* 휴대폰: 숫자 4칸을 한 줄씩 쌓아서 큰 금액·큰 글씨 설정에서도 줄바꿈 없이 */
@@ -615,6 +615,8 @@ function daySum(date,la,lq,base,yv){if(!(la>0))return '';const d=base>0?la/base-
  return `<div class="day-sum"><span>${esc(shortDate(date||''))} 하루</span><b>${fmt(la)}원</b><em>${fmt(lq)}속 거래</em>`
   +(base>0?`<span>지난주 평균</span><b>${fmt(base)}원</b><em><i class="wd">${d>0?'올랐어요':d<0?'내렸어요':'같아요'} </i>${dlt(d)}</em>`:'')
   +(yr!=null?`<span>작년 이맘때</span><b>${fmt(yv)}원</b><em>${Math.abs(yr)<.03?'비슷해요':yr>0?'올해가 비싸요':'올해가 싸요'}</em>`:'')+'</div>'}
+function dayNote(date,lq,la,yv){const yr=la>0&&yv>0?la/yv-1:null;
+ return `<p class="day-note"><span>${esc(shortDate(date||''))} 거래 ${fmt(lq)}속</span>${yr!=null?`<span>작년 이맘때 ${fmt(yv)}원 · ${Math.abs(yr)<.03?'올해와 비슷해요':yr>0?'올해가 더 비싸요':'올해가 더 싸요'}</span>`:''}</p>`}
 function vsLabel(d){return d!=null?'<small class="vs">지난주보다</small>':''}
 function rowCmp(r){return dayCmp({wa:r.price,pa:r.previous,change:r.change,trend:r.trend})}
 function rate(r){const b=rowCmp(r).avg;return (DATA?.todayAvailable||!!LATEST_MAIN_DATE)&&r.todayPrice!=null&&b>0?r.todayPrice/b-1:null}
@@ -628,7 +630,7 @@ function rowMarkup(r,scope,mode='today'){
  const price=loading?'<span class="sk" style="width:70px"></span>':num==null?'—':fmt(num)+'원';
  const meta=mode==='today'?`지난주 평균 ${fmt(base)}${base==null?'':'원'}`:`지난주 ${fmt(base)}${base==null?'':'원'}${r.season&&r.weekQty?` · ${fmt(r.weekQty)}속 거래`:''}`;
  const yt=ytOf(mainKey(r.name));
- const detail=open?`<div class="detail">${peel(r.name,'in')}${mode==='today'&&hasToday(r)?daySum(LATEST_MAIN_DATE,r.todayPrice,r.todayVolume,base,yearAt(yt,r.year)):''}<div class="chart-cap">최근 8주 거래량 가중평균 경매가</div>${chart({...r,yt},null,mode==='today'&&hasToday(r)?{date:LATEST_MAIN_DATE||DATA.todayDate,value:r.todayPrice}:null)}</div>`:'';
+ const detail=open?`<div class="detail">${peel(r.name,'in')}${mode==='today'&&hasToday(r)?dayNote(LATEST_MAIN_DATE,r.todayVolume,r.todayPrice,yearAt(yt,r.year)):''}<div class="chart-cap">최근 8주 주 평균 경매가 (월·수·금)</div>${chart({...r,yt},null,mode==='today'&&hasToday(r)?{date:LATEST_MAIN_DATE||DATA.todayDate,value:r.todayPrice}:null)}</div>`:'';
  return `<div class="row${open?' open':''}">${peel(r.name,'hover')}<div class="row-in"><button class="star${saved?' saved':''}" aria-label="${esc(r.name)} 관심 꽃 ${saved?'해제':'담기'}" aria-pressed="${saved}" onclick="toggleFav(${safeArg(r.name)})">${starSvg(saved)}</button><button class="row-main" type="button" aria-expanded="${open}" onclick="expand(${safeArg(key)})"><span class="r-name">${esc(r.name)}${AKA[r.name]?`<small class="aka">(${esc(AKA[r.name])})</small>`:''}<span class="chev">▾</span></span><span class="r-price">${price}</span><span class="r-meta">${meta}</span><span class="r-diff">${loading?'':(mode==='today'?vsLabel(diff):'')+dlt(diff)}</span></button></div>${detail}</div>`;
 }
 function expand(k){ACTIVE=ACTIVE===k?null:k;drawItems();drawFavorites();drawWeekly()}
@@ -657,11 +659,10 @@ function chart(r,labels,extra){
  const B=IDX?.meta?.week?.[0]?new Date(IDX.meta.week[0]+'T00:00:00'):null;
  const monOf=i=>B?new Date(B.getTime()+7*864e5*(i-(a.length-1))):null,md=d=>d?(d.getMonth()+1)+'/'+d.getDate():'';
  const exWk=ex&&B&&new Date(ex.date+'T00:00:00')<monOf(a.length)?a.length-1:a.length;
- const YC='#A3957E';let ysegs=[],ycur=[];yt.forEach((v,i)=>{if(!Number.isFinite(v)){if(ycur.length)ysegs.push(ycur);ycur=[]}else ycur.push([xx(i),yy(v)])});if(ycur.length)ysegs.push(ycur);
+ const YC='#C9BCA5';let ysegs=[],ycur=[];yt.forEach((v,i)=>{if(!Number.isFinite(v)){if(ycur.length)ysegs.push(ycur);ycur=[]}else ycur.push([xx(i),yy(v)])});if(ycur.length)ysegs.push(ycur);
  const ylast=yt.reduce((z,v,i)=>Number.isFinite(v)?i:z,-1);
- const yline=ysegs.map(p=>p.length>1?`<polyline points="${p.map(([x,y])=>x.toFixed(1)+','+y.toFixed(1)).join(' ')}" stroke="${YC}" stroke-width="1.6" stroke-dasharray="5 4" fill="none"/>`:'').join('')
-  +yt.map((v,i)=>Number.isFinite(v)?`<circle cx="${xx(i)}" cy="${yy(v)}" r="2.6" fill="#FCF8F0" stroke="${YC}" stroke-width="1.4"/>`:'').join('')
-  +(ylast>=0?`<text x="${xx(ylast)+7}" y="${yy(yt[ylast])+4}" font-size="${FS-2}" fill="${YC}">작년</text>`:'');
+ const yline=ysegs.map(p=>p.length>1?`<polyline points="${p.map(([x,y])=>x.toFixed(1)+','+y.toFixed(1)).join(' ')}" stroke="${YC}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`:`<circle cx="${p[0][0]}" cy="${p[0][1]}" r="2.5" fill="${YC}"/>`).join('')
+  +(ylast>=0?`<text x="${xx(ylast)+7}" y="${yy(yt[ylast])+4}" font-size="${FS-2}" fill="#A89A82">작년</text>`:'');
  const lab=i=>String(L[i]||'').replace(/주\(.*\)$|주$/,'');
  const hits=[];
  points.forEach(p=>hits.push({i:p.i,x:xx(p.i),y:yy(p.v),t:`${lab(p.i)} 주 평균`,v:p.v,c:INK,y2:yt[p.i]}));
@@ -670,7 +671,7 @@ function chart(r,labels,extra){
  for(let i=futFrom;i<slots;i++)if(Number.isFinite(yt[i]))hits.push({i,x:xx(i),y:yy(yt[i]),t:`작년 ${md(monOf(i))} 주`,v:yt[i],c:'#8C7F6A'});
  const colW=(w-left-right)/Math.max(1,slots-1);
  const exMark=ex?`${last?`<line x1="${xx(last.i)}" y1="${yy(last.v)}" x2="${xx(exI)}" y2="${yy(ex.value)}" stroke="${ROSE}" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round"/>`:''}<circle cx="${xx(exI)}" cy="${yy(ex.value)}" r="6" fill="${ROSE}" fill-opacity=".85" stroke="${ROSE}" stroke-width="1.5"/><text class="exv" x="${xx(exI)}" y="${yy(ex.value)-12}" font-size="${FS+2}" text-anchor="end" fill="${ROSE}">${fmt(ex.value)}원</text><text x="${xx(exI)}" y="${h-8}" font-size="${FS}" text-anchor="middle" fill="${ROSE}">${esc(shortDate(ex.date))}</text>`:'';
- const legend=`<div class="legend"><span><i style="background:${INK}"></i>주간 평균 (월·수·금)</span>${ex?`<span><i style="background:${ROSE}"></i>최근 본경매 ${esc(shortDate(ex.date))} 하루 가격</span>`:''}${ytOk?`<span><i class="yl" style="border-color:${YC}"></i>작년 같은 때</span>`:''}<span class="tap-hint">점을 누르면 가격이 보여요</span></div>`;
+ const legend=`<div class="legend"><span><i style="background:${INK}"></i>주간 평균</span>${ex?`<span><i style="background:${ROSE}"></i>${esc(shortDate(ex.date))} 하루</span>`:''}${ytOk?`<span><i class="yl" style="border-color:${YC}"></i>작년 같은 때</span>`:''}<span class="tap-hint">점을 누르면 가격이 보여요</span></div>`;
  return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(r.name)} 최근 8주 평균가 추이" data-w="${w}">`
   +[0,.5,1].map(k=>`<line x1="${left}" x2="${w-right}" y1="${top+(h-top-bottom)*k}" y2="${top+(h-top-bottom)*k}" stroke="#D9CBB2" stroke-width="1" stroke-dasharray="3 5"/>`).join('')
   +yline+paths.map(line).join('')
@@ -728,11 +729,11 @@ function favoriteDetailMarkup(k){
  if(!x)return '<div class="detail"><div class="empty">최근 8주 동안 이 품목·품종의 본경매 거래가 없습니다.</div></div>';
  const m=IDX.meta||{};
  const yt=ytOf(favKey(k));
- const kpis=x.la!=null?daySum(m.latestDate,x.la,x.lq,dayCmp(x).avg,yearAt(yt,x.ya)):`<p class="day-none">${esc(shortDate(m.latestDate))} 본경매엔 거래가 없었어요.${x.lastDate?` 마지막 거래는 ${esc(shortDate(x.lastDate))} ${fmt(x.lastAvg)}원이에요.`:''}</p>`;
+ const kpis=x.la!=null?dayNote(m.latestDate,x.lq,x.la,yearAt(yt,x.ya)):`<p class="day-none">${esc(shortDate(m.latestDate))} 본경매엔 거래가 없었어요.${x.lastDate?` 마지막 거래는 ${esc(shortDate(x.lastDate))} ${fmt(x.lastAvg)}원이에요.`:''}</p>`;
  const g=IDX.grades?.[favKey(k)];
  const rows=g?g.map(r=>`<tr><td>${esc(r.variety)}</td><td>${esc(r.grade)}</td><td class="n">${fmt(r.avg)}원</td><td class="n">${fmt(r.volume)}</td></tr>`).join(''):'';
  const table=g===undefined?'<div class="chart-cap">등급별 가격 불러오는 중</div>':`<table class="grade-tbl"><thead><tr><th>품종</th><th>등급</th><th class="n">평균가</th><th class="n">거래량</th></tr></thead><tbody>${rows||'<tr><td colspan="4">최근 본경매 거래 없음</td></tr>'}</tbody></table>`;
- return `<div class="detail">${peel(favoriteLabel(k),'in')}${kpis}${table}<div class="chart-cap">최근 8주 거래량 가중평균 경매가</div>${chart({name:favoriteLabel(k),trend:x.trend,yt},m.weekLabels,x.la!=null?{date:m.latestDate,value:x.la}:null)}</div>`;
+ return `<div class="detail">${peel(favoriteLabel(k),'in')}${kpis}${table}<div class="chart-cap">최근 8주 주 평균 경매가 (월·수·금)</div>${chart({name:favoriteLabel(k),trend:x.trend,yt},m.weekLabels,x.la!=null?{date:m.latestDate,value:x.la}:null)}</div>`;
 }
 function drawFavorites(){if(!DATA)return;
  const arr=dataRows().filter(r=>FAV.has(r.name));
@@ -1083,7 +1084,7 @@ function drawItemTrend(q,rows){
  const fk=name+SEP+'*',on=FAV.has(fk);
  box.innerHTML=`<div class="it-h"><span><b>${esc(name)}</b> 품종·등급 전체 평균 시세</span><button type="button" class="it-fav${on?' saved':''}" onclick="toggleFav(${safeArg(fk)})" aria-pressed="${on}">${starSvg(on)} ${on?'관심 꽃에 담김':esc(name)+' 전체 담기'}</button></div>
  <div class="it-top">${x.la!=null?daySum(m.latestDate,x.la,x.lq,dayCmp(x).avg,yearAt(yt,x.ya)):`<p class="day-none">${esc(shortDate(m.latestDate))} 본경매엔 거래가 없었어요.</p>`}${peel(name,'it')}</div>
- <div class="chart-cap">최근 8주 거래량 가중평균 경매가</div>${chart({name,trend:x.trend||[],yt},m.weekLabels,x.la!=null?{date:m.latestDate,value:x.la}:null)}`;
+ <div class="chart-cap">최근 8주 주 평균 경매가 (월·수·금)</div>${chart({name,trend:x.trend||[],yt},m.weekLabels,x.la!=null?{date:m.latestDate,value:x.la}:null)}`;
  return name;
 }
 function drawAuctionResults(){
