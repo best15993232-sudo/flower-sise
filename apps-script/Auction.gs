@@ -479,8 +479,10 @@ function fridayPublishWeek() {
 
 
 /* ---------- 주간 작업 나눠 받기 ----------
- * 할 일을 날짜 3개씩 '묶음'으로 나눠 스크립트 속성 WEEK_JOB 에 적어 두고,
+ * 할 일을 날짜 하나씩 '묶음'으로 나눠 스크립트 속성 WEEK_JOB 에 적어 두고,
  * 한 번 실행에서 JOB_BUDGET_MS 가 지나면 멈춘 뒤 1분 뒤 jobContinue 로 이어 갑니다.
+ * aT 응답이 6분 넘게 멈추면 실행이 강제로 끊기므로, 받기 전에 '7분 뒤 이어 하기'를 먼저 걸어 둡니다.
+ * (2026-12-04 금요일: 작년 같은 주 묶음에서 두 번 끊긴 뒤 이어 하기가 사라져 몇 시간 늦어졌음)
  * 받은 자료는 숨긴 탭(받는중_원자료, 받는중_추이)에 쌓았다가 다 받은 뒤 한 번에 옮깁니다.
  * 그래서 중간에 멈춰도 원자료·추이원자료는 예전 자료 그대로 맞는 상태로 남습니다.
  *
@@ -492,11 +494,12 @@ function fridayPublishWeek() {
 
 var JOB_PROP = 'WEEK_JOB';
 var JOB_FN = 'jobContinue';
-var JOB_GROUP = 3;                       // 한 묶음에 받는 날짜 수
+var JOB_GROUP = 1;                       // 한 묶음에 받는 날짜 수 (한 날짜가 멈춰도 다른 날짜는 잃지 않도록 1)
 var JOB_BUDGET_MS = 150 * 1000;          // 이 시간이 지나면 새 묶음을 시작하지 않음 (6분 제한 안에 끝나도록)
 var JOB_APPLY_BUDGET_MS = 210 * 1000;    // 옮기기는 이 시간 전에만 시작
-var JOB_MAX_TRIES = 6;                   // 같은 묶음이 계속 실패하면 이만큼 다시 시도한 뒤 멈춤
-var JOB_RETRY_SEC = 300;                 // 실패 후 다시 시도까지 기다리는 시간
+var JOB_MAX_TRIES = 6;                   // 같은 묶음이 오류나 시간 초과로 계속 실패하면 이만큼 시도한 뒤 멈춤
+var JOB_RETRY_SEC = 300;                 // 오류 후 다시 시도까지 기다리는 시간
+var JOB_SAFETY_SEC = 420;                // 받는 도중 6분 제한에 끊겨도 이 시간 뒤 저절로 이어 하기
 var JOB_STALE_MS = 3 * 60 * 60 * 1000;   // 이보다 오래된 작업은 버리고 새로 시작
 var STAGE_RAW = '받는중_원자료';
 var STAGE_TREND = '받는중_추이';
@@ -576,8 +579,8 @@ function planJob_(ss, tz, kind) {
 
   var groups = [];
   for (var b = 0; b < rawKeys.length; b += JOB_GROUP) {
-    // 기준주 묶음이 모두 비면 키나 aT 쪽 문제로 보고 오류를 냅니다.
-    groups.push({ t: 'raw', start: b, keys: rawKeys.slice(b, b + JOB_GROUP), must: b === 0 });
+    // 기준주 월·수·금이 모두 비었는지는 옮기기 전에 따로 봅니다 (공휴일 하루는 비어도 됨).
+    groups.push({ t: 'raw', start: b, keys: rawKeys.slice(b, b + JOB_GROUP), must: false });
   }
 
   var job = {
@@ -632,23 +635,35 @@ function runJob_(job, t0) {
   while (job.next < job.groups.length) {
     if (Date.now() - t0 > JOB_BUDGET_MS) return pauseJob_(ss, tz, job, 60, '');
     var g = job.groups[job.next];
+    var what = g.keys.join(',');
+    // 시도 횟수를 먼저 적어 둡니다. 6분 제한에 끊기면 아래 catch 도 돌지 않기 때문입니다.
+    job.tries = (job.tries || 0) + 1;
+    if (job.tries > JOB_MAX_TRIES) {
+      var why = job.lastError || '받는 도중 6분 제한에 끊김 (aT 응답 지연)';
+      clearJob_();
+      setJobStatus_(ss, '실패: ' + name + ' · ' + what + ' 를 ' + JOB_MAX_TRIES + '번 시도해도 못 받음 · ' +
+        why.slice(0, 120) + ' · ' + nowText_(tz));
+      throw new Error(name + ' ' + what + ': ' + why);
+    }
+    saveJob_(job);
+    scheduleJob_(JOB_SAFETY_SEC);
+    if (job.tries > 1) {
+      setJobStatus_(ss, '진행 중: ' + name + ' ' + job.next + '/' + job.groups.length + ' 묶음 · ' +
+        what + ' 다시 시도 ' + job.tries + '/' + JOB_MAX_TRIES + ' · ' + nowText_(tz));
+    }
     try {
       fetchInto_(stageSheet_(ss, g.t === 'raw' ? STAGE_RAW : STAGE_TREND),
         g.keys.map(keyDate_), tz, name + (g.t === 'raw' ? ' 원자료' : ' 추이'), g.start, g.must);
     } catch (e) {
-      job.tries = (job.tries || 0) + 1;
-      var msg = String(e.message || e).slice(0, 150);
-      if (job.tries >= JOB_MAX_TRIES) {
-        clearJob_();
-        setJobStatus_(ss, '실패: ' + name + ' · ' + msg);
-        throw e;
-      }
+      job.lastError = String(e.message || e).slice(0, 150);
       return pauseJob_(ss, tz, job, JOB_RETRY_SEC,
-        '오류, 5분 뒤 다시 시도 (' + job.tries + '/' + JOB_MAX_TRIES + ') ' + msg);
+        '오류, 5분 뒤 다시 시도 (' + job.tries + '/' + JOB_MAX_TRIES + ') ' + job.lastError);
     }
     job.tries = 0;
+    job.lastError = '';
 
-    if (job.kind === 'friday' && job.next === 0) {
+    // 금요일 건수 검사는 이번 주 월·수·금(블록 0~2)을 다 받은 뒤 한 번
+    if (job.kind === 'friday' && g.t === 'raw' && g.start < 3 && g.start + g.keys.length >= 3) {
       var hold = fridayGuard_(ss);
       if (hold) {
         clearJob_();
@@ -663,6 +678,7 @@ function runJob_(job, t0) {
   }
 
   if (Date.now() - t0 > JOB_APPLY_BUDGET_MS) return pauseJob_(ss, tz, job, 60, '옮기기만 남음');
+  scheduleJob_(JOB_SAFETY_SEC); // 옮기다 끊겨도 다시 이어 하도록 (끝나면 clearJob_ 이 지움)
   return applyJob_(ss, tz, job);
 }
 
@@ -697,6 +713,12 @@ function applyJob_(ss, tz, job) {
   }
 
   var rawStage = requireSheet_(ss, STAGE_RAW);
+  if ([0, 1, 2].every(function (b) { return countRows_(rawStage, b) === 0; })) {
+    clearJob_();
+    var empty = '기준주 월·수·금이 모두 비었습니다. ' + PROP_KEY + '를 확인하고 logAtFields() 로 응답을 점검하세요.';
+    setJobStatus_(ss, '실패: ' + name + ' · ' + empty);
+    throw new Error(empty);
+  }
   copyBlocks_(rawStage, 0, requireSheet_(ss, '원자료'), 0, job.rawBlocks);
   stamp_(ss, STAMP_WEEK);
   if (job.rawBlocks === WEEK_BLOCKS) stamp_(ss, STAMP_TODAY);
