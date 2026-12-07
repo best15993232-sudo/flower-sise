@@ -228,6 +228,15 @@ def img_tag(raw):
             if os.path.exists(os.path.join(ROOT, 'img', 'flowers', raw + '.webp')) else '')
 
 
+def week_keys(meta):
+    """최근 경매일 시세를 비교할 (지난주, 2주 전) 평균 키.
+    최근 경매일이 기준주 안이면(금요일 확정 뒤 금~일) 기준주 평균에 그날 시세가 이미 들어 있으므로
+    지난주 = 전주(pa) 로 한 주 당기고, 2주 전은 거래량 자료가 없어 비교하지 않음"""
+    if meta.get('latestDate') in (meta.get('week') or []):
+        return ('pa', 'pq'), None
+    return ('wa', 'wq'), ('pa', 'pq')
+
+
 def other_links(cur):
     links = ''.join(f'<a href="{s}.html">{esc(d)}</a>' for s, (_, d, _o) in sorted(FLOWERS.items(), key=lambda x: x[1][1]) if s != cur)
     tail = '' if cur == 'others' else '<a href="others.html">기타 품목</a>'
@@ -248,9 +257,10 @@ def others_page(snap):
             q[x[0]] += x[6]; a[x[0]] += x[7]
     if not q:
         raise ValueError('기타 품목: 거래가 없어요')
+    (wk, wkq), _ = week_keys(meta)
     def tr(n):
         w = rows.get(n + SEP + '*') or {}
-        c = chg_html(a[n] / q[n], w['wa']) if w.get('wa') and (w.get('wq') or 0) >= MIN_VARIETY_QTY else '<em class="flat">-</em>'
+        c = chg_html(a[n] / q[n], w[wk]) if w.get(wk) and (w.get(wkq) or 0) >= MIN_VARIETY_QTY else '<em class="flat">-</em>'
         return f'<tr><td title="{esc(n)}">{esc(n)}</td><td>{num(a[n] / q[n])}원</td><td>{c}</td></tr>'
     names = sorted(q, key=lambda n: (-q[n], n))
     cols = '<colgroup><col class="c1"><col><col></colgroup>'
@@ -310,9 +320,10 @@ def flower_page(slug, raw, disp, others, snap, hist):
     name_note = f' · 경매 이름 {esc(raw)}' if raw != disp else ''
 
     # 맨 위: 이름 · 가격 · 비교 3칸 (% 만)
+    (wk, wkq), two = week_keys(meta)
+    cmp = [('지난주보다', wk, wkq)] + ([('2주 전보다', *two)] if two else []) + [('작년보다', 'ya', 'yq')]
     tiles = ''.join(f'<div><span>{n}</span>{chg_html(la, v).replace("<em", "<b").replace("</em>", "</b>")}</div>'
-                    for n, v, q in (('지난주보다', top.get('wa'), top.get('wq')), ('2주 전보다', top.get('pa'), top.get('pq')),
-                                    ('작년보다', top.get('ya'), top.get('yq'))) if traded and v and (q or 0) >= MIN_CMP_QTY)
+                    for n, v, q in ((n, top.get(k), top.get(kq)) for n, k, kq in cmp) if traded and v and (q or 0) >= MIN_CMP_QTY)
     last = (f' · 마지막 거래 {kd(top["lastDate"])} {num(top["lastAvg"])}원' if top.get('lastAvg') and top.get('lastDate') else '')
     hero = f"""<div class="hero"><div>
 <h1>{esc(disp)} 경매 시세</h1>
@@ -332,7 +343,7 @@ def flower_page(slug, raw, disp, others, snap, hist):
     vs = sorted(((v, q, a) for v, (q, a) in var.items() if q >= MIN_VARIETY_QTY), key=lambda x: (-x[1], x[0]))[:MAX_VARIETIES]
     def vr(v, q, a):
         w = rows.get(raw + SEP + v) or {}
-        c = chg_html(a / q, w['wa']) if w.get('wa') and (w.get('wq') or 0) >= MIN_VARIETY_QTY else '<em class="flat">-</em>'
+        c = chg_html(a / q, w[wk]) if w.get(wk) and (w.get(wkq) or 0) >= MIN_VARIETY_QTY else '<em class="flat">-</em>'
         return f'<tr><td title="{esc(v)}">{esc(v)}</td><td>{num(a / q)}원</td><td>{c}</td></tr>'
     vsec = ('' if not traded else
             f'<p class="meta">이날은 {MIN_VARIETY_QTY}속 넘게 거래된 품종이 없었어요. (전체 {num(top["lq"])}속)</p>' if not vs else
@@ -441,7 +452,8 @@ def check_page(path, t, raw, snap, hist):
     if traded and (not m or m.group(1) != num(la)): err.append(f'{path}: 맨 위 가격 다름')
     if not traded and (m or '<p class="price">거래 없음</p>' not in t): err.append(f'{path}: 거래가 없는데 가격을 보여 줌')
     if f'<p class="meta">{kd(L)} 본경매' not in t: err.append(f'{path}: 경매일 다름')
-    want = {'지난주보다': ('wa', 'wq'), '2주 전보다': ('pa', 'pq'), '작년보다': ('ya', 'yq')}
+    (wk, wkq), two = week_keys(meta)
+    want = {'지난주보다': (wk, wkq), '2주 전보다': two or ('', ''), '작년보다': ('ya', 'yq')}
     got = dict((n, c) for n, c in re.findall(r'<div><span>([^<]+)</span><b class="\w+">([^<]+)</b>', t))
     for n, (k, kq) in want.items():
         ok = traded and top.get(k) and (top.get(kq) or 0) >= MIN_CMP_QTY
@@ -459,7 +471,7 @@ def check_page(path, t, raw, snap, hist):
     for v, pr, c in vrows:
         v = html.unescape(v); w = rows.get(raw + SEP + v) or {}
         if pr != num(a[v] / q[v]): err.append(f'{path}: {v} 평균가 다름')
-        ec = chg(a[v] / q[v], w['wa'])[0] if w.get('wa') and (w.get('wq') or 0) >= MIN_VARIETY_QTY else '-'
+        ec = chg(a[v] / q[v], w[wk])[0] if w.get(wk) and (w.get(wkq) or 0) >= MIN_VARIETY_QTY else '-'
         if c != ec: err.append(f'{path}: {v} 지난주 대비 다름 ({c} / {ec})')
     # 등급
     for g, pr, qq in re.findall(r'<tr><td>([특상보][^<]*)</td><td>([\d,]+)원</td><td>([\d,]+)속</td></tr>', t):
