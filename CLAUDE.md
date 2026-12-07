@@ -59,6 +59,7 @@ aT 오픈API
 - `tools/snapshot.py`: snapshot.json 만드는 스크립트
 - `tools/history.py`: 경매 기록을 `data/history/` 에 이어 쌓음 (품목 합계 items-*, 품종×등급 detail-*). **자동 생성, 손으로 고치지 않음**
 - `tools/prerender.py`: 첫 화면 시세 표를 `index.html` 의 `<!--pre:..-->` 자리에 미리 넣음 (검색용). 크롬으로 화면 코드를 그대로 돌려 넣으므로 자리 표시는 지우지 않음
+- `tools/yeartrend.py`: 그래프 '작년 같은 때' 점선 자료 `data/yeartrend.json` 을 경매 기록으로 만듦 (그래프 칸마다 52주 전 같은 주 평균, 앞으로 2주 포함, 품목 전체만). **자동 생성, 손으로 고치지 않음**
 - `tools/build_pages.py`: 꽃별 페이지 `flower/<영문>.html` 44개, `flower/others.html`, `sitemap.xml` 을 만듦. 원자료와 다시 맞춰 보는 검사를 통과할 때만 씀. 꽃 목록·영문 주소는 `FLOWERS`
   - 메인에서 꽃별 페이지로 가는 링크는 넣지 않음 (사용자 결정). 꽃별 페이지 → 메인은 가능
   - 계획: flower-planner 저장소 `docs/seo-plan-20261120.md` (원본은 노션 '검색 노출 개선 계획 2.1판')
@@ -73,6 +74,8 @@ aT 오픈API
 
 index.html 에서 자주 보는 곳
 - 첫 화면 주요 품목: `FIXED_MAIN` (1년 내내 많이 거래되는 꽃·소재 고정) + `WEEK_PICK` (그 주 많이 거래된 품목), `WEEK_SKIP` (뭉뚱그린 이름 제외)
+- 펼친 칸 위쪽 세 줄(하루, 지난주 평균, 작년 이맘때): `daySum`. 작년 점선: `YT`, `ytOf`, `chart()` 의 `r.yt`
+- 당일 비교 기준: 최근 경매일이 기준주 안이면(금요일 확정 뒤) 전주 평균과 비교 (`dayInWeek`, `dayCmp`)
 - 품목 다른 이름으로 검색: `DISP`, `ALIAS`, `MAIN_ALIAS`
 - 관심 꽃: 방문자 브라우저의 localStorage `yangjaeFav2`
 - 첫 화면: `SNAP_URL` 로 snapshot.json 을 먼저 그리고, `checkLatest` 로 더 새 시세가 있는지 확인. 사용자가 읽는 도중에는 화면을 바꾸지 않고 '새 시세가 올라왔어요 [새로 보기]' 띠만 보여 줌

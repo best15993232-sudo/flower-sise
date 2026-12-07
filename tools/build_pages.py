@@ -15,7 +15,7 @@
 #          python3 tools/build_pages.py --only rose
 import argparse, csv, glob, html, json, os, re, sys, urllib.parse
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 'https://best15993232-sudo.github.io/flower-sise/'
@@ -94,10 +94,13 @@ h1{font-size:22px;font-weight:800;margin:0;letter-spacing:-.5px}
 .meta{font-size:13px;color:var(--ink-2);margin:2px 0 0}
 .price{font-size:36px;font-weight:800;letter-spacing:-1px;margin:14px 0 0;line-height:1.1}
 .price span{font-size:15px;font-weight:600;color:var(--ink-2);margin-left:2px}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 0}
-.tiles div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
-.tiles span{display:block;font-size:13px;color:var(--ink-2);white-space:nowrap}
-.tiles b{display:block;font-size:17px;margin-top:2px}
+.cmp{display:grid;grid-template-columns:auto auto auto 1fr;justify-content:start;align-items:baseline;gap:8px 8px;margin:14px 0 0;font-size:15px}
+.cmp div{display:contents}
+.cmp span{font-size:13px;color:var(--ink-2);margin-right:6px;white-space:nowrap}
+.cmp b{text-align:right;white-space:nowrap}
+.cmp i{font-style:normal;font-size:13px;color:var(--ink-2)}
+.cmp em{white-space:nowrap}
+.chart .key{font-size:12px;color:var(--ink-2);margin:2px 4px 4px}
 em{font-style:normal;font-weight:700}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink-2)}
 h2{font-size:17px;font-weight:800;margin:40px 0 0}
@@ -107,7 +110,9 @@ h2+.meta{margin-bottom:12px}
 .list th{font-size:13px;font-weight:600;color:var(--ink-2);text-align:left;padding:12px 0 8px}
 .list td{padding:12px 0;border-top:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .list th:nth-child(n+2),.list td:nth-child(n+2){text-align:right}
-.list col.c1{width:46%}
+.list col.c1{width:40%}
+.list th:nth-child(2),.list td:nth-child(2){padding-right:12px}
+@media(max-width:380px){.list td{font-size:14px}.list th{font-size:12px}}
 details summary{list-style:none;cursor:pointer;text-align:center;font-size:14px;font-weight:700;color:var(--accent);padding:12px 0;border-top:1px solid var(--line)}
 details summary::-webkit-details-marker{display:none}
 details[open] summary{display:none}
@@ -175,10 +180,11 @@ def chg_html(a, b):
     return f'<em class="{c}">{t}</em>'
 
 
-def line_chart(labels, vals):
-    """8주 꺾은선 (SVG). 마지막 주는 진한 점과 값."""
-    W, H, L, R, T, B = 340, 150, 12, 12, 26, 26
-    lo, hi = min(vals), max(vals)
+def line_chart(labels, vals, yvals=None):
+    """8주 꺾은선 (SVG). 마지막 주는 진한 점과 값. yvals: 같은 칸의 작년 같은 주 (연한 점선, 없는 칸은 None)"""
+    W, H, L, R, T, B = 340, 150, 12, 34, 26, 26
+    yv = [v for v in (yvals or []) if v]
+    lo, hi = min(vals + yv), max(vals + yv)
     pad = (hi - lo) * 0.15 or hi * 0.1
     lo, hi = lo - pad, hi + pad
     xs = [L + (W - L - R) * k / (len(vals) - 1) for k in range(len(vals))]
@@ -192,8 +198,23 @@ def line_chart(labels, vals):
     k0 = min(range(len(vals)), key=lambda k: vals[k])
     vl = (f'<text x="{xs[-1]:.1f}" y="{ys[-1] - 10:.1f}" font-size="12.5" font-weight="700" fill="#2F2B26" text-anchor="end">{num(vals[-1])}원</text>'
           + (f'<text x="{xs[k0]:.1f}" y="{ys[k0] + 18:.1f}" font-size="11.5" fill="#6B6257" text-anchor="{"start" if k0 == 0 else "middle"}">{num(vals[k0])}원</text>' if k0 != len(vals) - 1 else ''))
+    yl = ''
+    if yv:
+        yy = lambda v: T + (H - T - B) * (1 - (v - lo) / (hi - lo))
+        segs, cur = [], []
+        for x, v in zip(xs, yvals):
+            if v:
+                cur.append((x, yy(v)))
+            elif cur:
+                segs.append(cur); cur = []
+        if cur:
+            segs.append(cur)
+        yl = ''.join(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x, y in sg)}" fill="none" stroke="#A3957E" stroke-width="1.4" stroke-dasharray="4 3"/>' for sg in segs if len(sg) > 1)
+        yl += ''.join(f'<circle cx="{x:.1f}" cy="{yy(v):.1f}" r="2.2" fill="#fff" stroke="#A3957E" stroke-width="1.2"/>' for x, v in zip(xs, yvals) if v)
+        kl = max(k for k, v in enumerate(yvals) if v)
+        yl += f'<text x="{xs[kl] + 5:.1f}" y="{yy(yvals[kl]) + 4:.1f}" font-size="11" fill="#A3957E">작년</text>'
     return (f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="최근 8주 평균 경매가 그래프">'
-            f'<polygon points="{area}" fill="#2F3F34" opacity=".06"/><polyline points="{pts}" fill="none" stroke="#2F3F34" stroke-width="2.2" stroke-linejoin="round"/>'
+            f'<polygon points="{area}" fill="#2F3F34" opacity=".06"/>{yl}<polyline points="{pts}" fill="none" stroke="#2F3F34" stroke-width="2.2" stroke-linejoin="round"/>'
             f'{dots}{xl}{vl}</svg>')
 
 
@@ -226,6 +247,16 @@ def year_rows(hist, raw):
 def img_tag(raw):
     return (f'<img src="../img/flowers/{urllib.parse.quote(raw)}.webp" alt="" width="72" height="72">'
             if os.path.exists(os.path.join(ROOT, 'img', 'flowers', raw + '.webp')) else '')
+
+
+def year_week(hist, raw, monday):
+    """52주(364일) 전 같은 주(월·수·금) 그 품목 (평균가, 거래량). 기록이 없으면 (None, 0)"""
+    days = {str(monday - timedelta(days=364 - k)) for k in (0, 2, 4)}
+    q = a = 0
+    for d, item, qq, aa in hist:
+        if item == raw and d in days:
+            q += qq; a += aa
+    return (a / q if q else None), q
 
 
 def week_keys(meta):
@@ -296,6 +327,21 @@ def check_others(t, snap):
     return err
 
 
+def hero_cmp(meta, top, hist, raw):
+    """맨 위 비교 [(이름, 값)]. 지난주 평균은 week_keys, 작년은 최근 경매일이 든 주의 52주 전 (기록 없으면 시세집계의 ya)"""
+    (wk, wkq), _ = week_keys(meta)
+    out = []
+    if top.get(wk) and (top.get(wkq) or 0) >= MIN_CMP_QTY:
+        out.append(('지난주 평균', top[wk]))
+    L = date.fromisoformat(meta['latestDate'])
+    yv, yq = year_week(hist, raw, L - timedelta(days=L.weekday()))
+    if not yq:
+        yv, yq = top.get('ya'), top.get('yq') or 0
+    if yv and yq >= MIN_CMP_QTY:
+        out.append(('작년 같은 주', round(yv)))
+    return out
+
+
 def flower_page(slug, raw, disp, others, snap, hist):
     meta = snap['index']['meta']
     rows = snap['index']['rows']
@@ -319,18 +365,17 @@ def flower_page(slug, raw, disp, others, snap, hist):
     la = top['la'] if traded else None
     name_note = f' · 경매 이름 {esc(raw)}' if raw != disp else ''
 
-    # 맨 위: 이름 · 가격 · 비교 3칸 (% 만)
-    (wk, wkq), two = week_keys(meta)
-    cmp = [('지난주보다', wk, wkq)] + ([('2주 전보다', *two)] if two else []) + [('작년보다', 'ya', 'yq')]
-    tiles = ''.join(f'<div><span>{n}</span>{chg_html(la, v).replace("<em", "<b").replace("</em>", "</b>")}</div>'
-                    for n, v, q in ((n, top.get(k), top.get(kq)) for n, k, kq in cmp) if traded and v and (q or 0) >= MIN_CMP_QTY)
+    # 맨 위: 이름 · 가격 · 비교 두 줄 (무엇과 비교했는지 값을 같이 적음)
+    (wk, wkq), _ = week_keys(meta)
+    tiles = ''.join(f'<div><span>{n}</span><b>{num(v)}원</b><i>보다</i>{chg_html(la, v)}</div>'
+                    for n, v in hero_cmp(meta, top, hist, raw) if traded)
     last = (f' · 마지막 거래 {kd(top["lastDate"])} {num(top["lastAvg"])}원' if top.get('lastAvg') and top.get('lastDate') else '')
     hero = f"""<div class="hero"><div>
 <h1>{esc(disp)} 경매 시세</h1>
 <p class="meta">{kd(L)} 본경매 · 1속 평균{name_note}</p>
 </div>{img_tag(raw)}</div>
 {f'<p class="price">{num(la)}<span>원</span></p>' if traded else f'<p class="price">거래 없음</p><p class="meta">이날 본경매에는 {esc(disp)} 거래가 없었어요{last}</p>'}
-{f'<div class="tiles">{tiles}</div>' if tiles else ''}"""
+{f'<div class="cmp">{tiles}</div>' if tiles else ''}"""
 
     def table(head, rows_html, more=None):
         cols = '<colgroup><col class="c1"><col><col></colgroup>'
@@ -358,13 +403,16 @@ def flower_page(slug, raw, disp, others, snap, hist):
         for g, (q, a) in sorted(grade.items(), key=lambda x: grank(x[0])) if q))
 
     # 8주
-    wk8 = [(l, v) for l, v in zip(meta.get('weekLabels') or [], top.get('trend') or []) if v]
+    labs = meta.get('weekLabels') or []
+    b0 = date.fromisoformat(meta['week'][0]) if meta.get('week') else None
+    ly = [(year_week(hist, raw, b0 - timedelta(days=7 * (len(labs) - 1 - k))) if b0 else (None, 0)) for k in range(len(labs))]
+    wk8 = [(l, v, (round(y) if y and yq >= MIN_CMP_QTY else None)) for l, v, (y, yq) in zip(labs, top.get('trend') or [], ly) if v]
     w8 = ''
     if len(wk8) >= 3:
         t8, c8 = chg(wk8[-1][1], wk8[0][1])
         w8 = f"""<h2>최근 8주 흐름</h2>
 <p class="meta">주 평균 · 8주 전 대비 <em class="{c8}">{t8}</em></p>
-<div class="chart">{line_chart([l for l, _ in wk8], [v for _, v in wk8])}</div>"""
+<div class="chart">{line_chart([l for l, _, _ in wk8], [v for _, v, _ in wk8], [y for _, _, y in wk8])}{'<p class="key">점선은 작년 같은 때예요</p>' if any(y for _, _, y in wk8) else ''}</div>"""
 
     # 1년 (품목 단위)
     h = year_rows(hist, raw)
@@ -452,13 +500,12 @@ def check_page(path, t, raw, snap, hist):
     if traded and (not m or m.group(1) != num(la)): err.append(f'{path}: 맨 위 가격 다름')
     if not traded and (m or '<p class="price">거래 없음</p>' not in t): err.append(f'{path}: 거래가 없는데 가격을 보여 줌')
     if f'<p class="meta">{kd(L)} 본경매' not in t: err.append(f'{path}: 경매일 다름')
-    (wk, wkq), two = week_keys(meta)
-    want = {'지난주보다': (wk, wkq), '2주 전보다': two or ('', ''), '작년보다': ('ya', 'yq')}
-    got = dict((n, c) for n, c in re.findall(r'<div><span>([^<]+)</span><b class="\w+">([^<]+)</b>', t))
-    for n, (k, kq) in want.items():
-        ok = traded and top.get(k) and (top.get(kq) or 0) >= MIN_CMP_QTY
-        if ok and got.get(n) != chg(la, top[k])[0]: err.append(f'{path}: {n} % 다름')
-        if not ok and n in got: err.append(f'{path}: 표본이 적은데 {n} % 를 보여 줌')
+    (wk, wkq), _ = week_keys(meta)
+    got = [(n, v, c) for n, v, c in re.findall(r'<div><span>([^<]+)</span><b>([\d,]+)원</b><i>보다</i><em class="\w+">([^<]+)</em></div>', t)]
+    exp = [(n, num(v), chg(la, v)[0]) for n, v in hero_cmp(meta, top, hist, raw)] if traded else []
+    if got != exp: err.append(f'{path}: 맨 위 비교 다름 ({got} / {exp})')
+    if traded and top.get(wk) and (top.get(wkq) or 0) >= MIN_CMP_QTY and not any(n == '지난주 평균' for n, _, _ in got):
+        err.append(f'{path}: 지난주 평균 비교가 빠짐')
     # 품종: 순서·평균가·지난주 대비
     q, a = defaultdict(int), defaultdict(int)
     gq, ga = defaultdict(int), defaultdict(int)
