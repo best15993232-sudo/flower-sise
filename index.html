@@ -1016,17 +1016,21 @@ const ALIAS={
  '수국':['하이드랜지아'],'마가렛':['마거릿','마가렛트'],'캐모마일':['카모마일','마트리카리아'],'스타티스':['리모니움'],
  '불노초':['불로초','불로'],'수선':['수선화'],'조팝':['조팝나무'],'프리지아':['프리지어','후리지아','후리지어'],'백합':['릴리'],'꽃양배추':['꽃배추'],
  '버들나무':['버드나무','갯버들','버들'],'편백':['편백나무'],'스모그트리':['스모크트리','안개나무'],'글라디올러스':['글라디올라스','글라디오러스'],
- '아이리스':['붓꽃'],'아그로템마':['선옹초','아그로스테마'],'옥시페탈륨':['블루스타','옥시페탈럼'],'유칼립투스':['유칼리','유카리'],'광나무(여정목)':['광나무','여정목'],'해바라기':['선플라워']
+ '아이리스':['붓꽃'],'아그로템마':['선옹초','아그로스테마'],'옥시페탈륨':['블루스타','옥시페탈럼'],'유칼립투스':['유칼리','유카리'],'광나무(여정목)':['광나무','여정목'],'해바라기':['선플라워'],
+ '뽀삐':['아이슬란드포피','아이슬란드양귀비','양귀비','포피']
 };
 // 화면에 고쳐 쓴 이름(DISP: 불노초→불로초 등)으로 검색해도 찾도록 별칭에 자동 추가
 Object.keys(DISP).forEach(raw=>{const a=ALIAS[raw]||(ALIAS[raw]=[]);if(!a.includes(DISP[raw]))a.push(DISP[raw])});
 const nk=x=>String(x||'').toLocaleLowerCase('ko').replace(/\s+/g,'');
 // 입력한 첫 단어가 별칭(또는 별칭의 앞부분, 2글자 이상)이면 원자료 품목명을 돌려줍니다
 function aliasTargets(word){const w=nk(word);if(w.length<2)return [];return Object.keys(ALIAS).filter(raw=>!nk(raw).includes(w)&&ALIAS[raw].some(a=>nk(a)===w||nk(a).startsWith(w)))}
+// 띄어 쓴 검색어 전체가 별칭이면(아이슬란드 포피 → 아이슬란드포피) 그 단어로, 아니면 첫 단어로
+function aliasWord(q){const f=q.split(/\s+/)[0];return f!==q&&aliasTargets(q).length?q:f}
 let ALIAS_HIT=null;
 function searchMatch(r,q){
  const hay=(r.name+' '+r.variety).toLocaleLowerCase('ko');
  if(hay.includes(q)||nk(hay).includes(nk(q)))return true;
+ if(aliasWord(q)===q&&/\s/.test(q))return aliasTargets(q).includes(r.name);
  const [first,...rest]=q.split(/\s+/);const t=aliasTargets(first);
  if(!t.includes(r.name))return false;
  const v=rest.join('');return !v||nk(r.variety).includes(v);
@@ -1056,8 +1060,8 @@ function drawAuctionResults(){
  const q=$('auctionQuery').value.trim().toLocaleLowerCase('ko');
 
  const rows=q?FULL_ROWS.filter(r=>searchMatch(r,q)):FULL_ROWS.slice();
- const at=q?aliasTargets(q.split(/\s+/)[0]).filter(raw=>rows.some(r=>r.name===raw)):[];
- $('aliasNote').textContent=at.length?`'${q.split(/\s+/)[0]}'(으)로 ${at.map(x=>`'${x}'`).join(', ')} 품목도 함께 찾았어요.`:'';
+ const aw=q?aliasWord(q):'',at=q?aliasTargets(aw).filter(raw=>rows.some(r=>r.name===raw)):[];
+ $('aliasNote').textContent=at.length?`'${aw}'(으)로 ${at.map(x=>`'${x}'`).join(', ')} 품목도 함께 찾았어요.`:'';
  const txt=(a,b,k)=>String(a[k]).localeCompare(String(b[k]),'ko');
  const base=(a,b)=>txt(a,b,'name')||txt(a,b,'variety')||gradeRank(a.grade)-gradeRank(b.grade);
  const num=v=>v==null||v===''?null:Number(v);
