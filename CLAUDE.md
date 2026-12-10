@@ -33,7 +33,7 @@ aT 오픈API
 - 스크립트 파일 6개. `Setup.gs`, `Auction.gs`, `Watch.gs` 는 이 저장소 `apps-script/` 에 같은 내용을 둠 (진짜는 Apps Script 편집기. 고치면 양쪽 다 고침)
   - `Setup.gs`: 처음 설치(`setupAll`, 자동으로 이어서 진행, 상태는 설정 탭 27행), 자동 실행 걸기(`installAllTriggers`)
   - `Auction.gs`: aT에서 경매 자료 받기. 원자료 10블록, 추이원자료 24블록(8주), 이번주원자료 3블록
-    - 금요일 확정·월요일 다시 받기는 날짜 3개씩 나눠 숨긴 탭 `받는중_원자료`, `받는중_추이` 에 먼저 받고, 다 받은 뒤 한 번에 옮김 (`jobContinue` 가 1분 뒤 이어 함, 할 일은 스크립트 속성 `WEEK_JOB`). 한 번에 받으면 6분 제한에 걸려 2026-11-27·30 에 실패했음
+    - 금요일 확정·월요일 다시 받기는 날짜 하나씩 나눠 숨긴 탭 `받는중_원자료`, `받는중_추이` 에 먼저 받고, 다 받은 뒤 한 번에 옮김 (`jobContinue` 가 1분 뒤 이어 함, 할 일은 스크립트 속성 `WEEK_JOB`). 한 번에 받으면 6분 제한에 걸려 2026-11-27·30 에 실패했음. 받기 전에 7분 뒤 이어 하기를 먼저 걸어 두어, aT 응답이 멈춰 끊겨도 저절로 다시 함 (같은 날짜 6번 실패하면 23행 실패)
   - `Watch.gs`: 고장 알림 메일(`watchHealth`, 1시간마다). 비교 자료 빠짐, 주간 작업 실패·멈춤, 사이트 시세 파일 지연. 받는 사람은 스크립트 속성 `ALERT_EMAIL` (없으면 팀 계정). 시험은 `watchTest`
   - `PriceIndex.gs`: 모든 품목·품종 시세를 '시세집계' 탭에 미리 계산. 사이트가 읽는 `getPriceIndex`, `getCatalogDay`
   - `Api.gs`: 사이트 창구(`doGet`). 읽기 함수 4개만 열려 있음(`getDashboardData`, `getPriceIndex`, `getCatalogDay`, `getFlowerNews`). 첫 화면 주요 품목 목록 `DASH_MAIN`
