@@ -17,6 +17,8 @@
  * 메일 대신 먼저 '시세 파일 미리 만들기'를 직접 실행시키고, 4시간이 넘어도 안 되면 메일을 보냅니다.
  * 토큰은 이 저장소 하나, Actions 'Read and write' 권한만 준 fine-grained 토큰을 씁니다.
  * 넣은 뒤 watchDispatchTest 로 시험합니다. 토큰이 만료되거나 실행이 거절되면 'GitHub 토큰' 메일이 갑니다.
+ * 스크립트 속성 GH_TOKEN_UNTIL 에 토큰 만료일(예: 2027-12-11)을 넣으면, 만료 7일 전부터
+ * 하루 한 번 '토큰 만료 예정' 메일을 보냅니다. 새 토큰으로 바꾸고 이 날짜도 고치면 멈춥니다.
  */
 
 var WATCH_SNAPSHOT_URL = 'https://best15993232-sudo.github.io/flower-sise/data/snapshot.json';
@@ -28,13 +30,15 @@ var WATCH_DISPATCH_MIN = 20;      // GH_TOKEN 이 있으면 시세 파일이 이
 var WATCH_JOB_MIN = 60;           // 주간 작업 '진행 중'이 이만큼 넘으면 문제
 var WATCH_RESUME_MIN = 15;        // 주간 작업이 이만큼 아무 진행이 없으면 이어 하기를 다시 걸어 줌
 var WATCH_REPEAT_MS = 6 * 60 * 60 * 1000;
+var WATCH_EXPIRE_DAYS = 7;        // 토큰 만료 며칠 전부터 알릴지
+var WATCH_REPEAT_CODE_MS = { tokenExpire: 24 * 60 * 60 * 1000 }; // 이 문제는 하루 한 번만
 var WATCH_PROP = 'WATCH_STATE';
 
 function watchHealth() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchJob_, watchSnapshot_].forEach(function (check) {
+  [watchRaw_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
     try {
       check(ss, tz, problems);
     } catch (e) {
@@ -60,7 +64,7 @@ function watchHealthDry_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchJob_, watchSnapshot_].forEach(function (check) {
+  [watchRaw_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
     try { check(ss, tz, problems, true); }
     catch (e) { problems['check_' + check.name] = '검사 중 오류: ' + String(e.message || e).slice(0, 200); }
   });
@@ -169,6 +173,25 @@ function watchSnapshot_(ss, tz, problems, dry) {
     '\n  → GitHub 저장소 Actions 탭에서 "시세 파일 미리 만들기"를 Run workflow 로 직접 실행하세요.';
 }
 
+/** GitHub 토큰 만료일이 다가오면 알림 (스크립트 속성 GH_TOKEN_UNTIL) */
+function watchTokenDate_(ss, tz, problems) {
+  var props = PropertiesService.getScriptProperties();
+  var until = String(props.getProperty('GH_TOKEN_UNTIL') || '').trim();
+  if (!props.getProperty('GH_TOKEN') || !until) return;
+  if (!/^\d{4}-\d\d-\d\d$/.test(until)) {
+    problems.tokenExpire = '스크립트 속성 GH_TOKEN_UNTIL 값이 날짜 모양이 아닙니다: ' + until + ' (예: 2027-12-11)';
+    return;
+  }
+  var today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var days = Math.round((watchParse_(until + ' 00:00') - watchParse_(today + ' 00:00')) / 86400000);
+  if (days > WATCH_EXPIRE_DAYS) return;
+  problems.tokenExpire = (days > 0 ? 'GitHub 토큰(GH_TOKEN)이 ' + days + '일 뒤(' + until + ') 만료됩니다.'
+      : 'GitHub 토큰(GH_TOKEN)이 ' + until + ' 에 만료됐습니다.') +
+    '\n  → GitHub Settings > Developer settings > Fine-grained tokens 에서 토큰을 Regenerate 하거나 새로 만들고' +
+    '\n    (flower-sise 하나, Actions 읽기·쓰기), 스크립트 속성 GH_TOKEN 값과 GH_TOKEN_UNTIL 날짜를 바꾼 뒤' +
+    '\n    watchDispatchTest 를 실행하세요.';
+}
+
 /** 'yyyy-MM-dd HH:mm' (서울 시간) → Date */
 function watchParse_(key) {
   var m = key.match(/^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/);
@@ -214,7 +237,7 @@ function watchNotify_(problems, tz) {
 
   Object.keys(problems).forEach(function (code) {
     var s = state[code];
-    if (!s || now - s.sent > WATCH_REPEAT_MS) {
+    if (!s || now - s.sent > (WATCH_REPEAT_CODE_MS[code] || WATCH_REPEAT_MS)) {
       send[code] = problems[code];
       state[code] = { since: s ? s.since : now, sent: now };
     }
@@ -227,7 +250,7 @@ function watchNotify_(problems, tz) {
   if (Object.keys(send).length) {
     MailApp.sendEmail(to, '[꽃시세] 확인 필요: ' + Object.keys(send).map(watchLabel_).join(', '),
       watchText_(send) + '\n\n확인 시각: ' + Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm') +
-      '\n같은 문제는 6시간마다 다시 알립니다. 풀리면 해결됨 메일이 갑니다.');
+      '\n같은 문제는 6시간마다(토큰 만료 예정은 하루 한 번) 다시 알립니다. 풀리면 해결됨 메일이 갑니다.');
   }
   if (fixed.length) {
     MailApp.sendEmail(to, '[꽃시세] 해결됨: ' + fixed.map(watchLabel_).join(', '),
@@ -244,7 +267,7 @@ function watchTo_() {
 
 function watchLabel_(code) {
   return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연',
-    token: 'GitHub 토큰' }[code] || code;
+    token: 'GitHub 토큰', tokenExpire: 'GitHub 토큰 만료 예정' }[code] || code;
 }
 
 function watchText_(problems) {
