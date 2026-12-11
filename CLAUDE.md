@@ -40,6 +40,7 @@ aT 오픈API
   - `News.gs`: 구글 뉴스에서 꽃 시장 기사 찾기 (6시간 저장)
 - 스크립트 속성: `AT_API_KEY` (aT 서비스키). 이 값은 어디에도 옮겨 적지 않습니다.
 - 스크립트 속성 `GH_TOKEN`: GitHub fine-grained 토큰 (flower-sise 저장소 하나, Actions 읽기·쓰기만). GitHub 예약이 밀려 시세 파일이 20분 넘게 늦으면 `watchHealth` 가 '시세 파일 미리 만들기'를 직접 실행. 만료되면 'GitHub 토큰' 알림 메일 → 새로 만들어 값만 바꾸고 `watchDispatchTest` 로 시험. 이 값도 어디에도 옮겨 적지 않습니다.
+  - 스크립트 속성 `GH_TOKEN_UNTIL`: 토큰 만료일 (처음 토큰은 2027-12-11). 만료 7일 전부터 하루 한 번 '토큰 만료 예정' 메일. 토큰을 바꾸면 이 날짜도 새 만료일로 고침
 - 자동 실행 (서울 시간)
   - `updateTodayOnly`: 매일 8, 11, 14, 18시. 오늘 경매와 이번 주 경매
   - `fridayPublishWeek`: 금요일 12시, 16시. 이번 주를 '기준주'로 확정 (설정 B22)
