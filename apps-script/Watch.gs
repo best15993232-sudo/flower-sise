@@ -13,9 +13,10 @@
  * 받는 사람: 스크립트 속성 ALERT_EMAIL. 없으면 이 스크립트를 실행하는 구글 계정.
  * 처음 한 번 watchTest 를 실행해서 메일이 오는지 확인하세요. (메일 보내기 권한 허용 필요)
  *
- * 선택: 스크립트 속성 GH_TOKEN 에 GitHub 토큰을 넣으면, 시세 파일이 늦을 때
+ * 선택: 스크립트 속성 GH_TOKEN 에 GitHub 토큰을 넣으면, 시세 파일이 20분 넘게 늦을 때
  * 메일 대신 먼저 '시세 파일 미리 만들기'를 직접 실행시키고, 4시간이 넘어도 안 되면 메일을 보냅니다.
  * 토큰은 이 저장소 하나, Actions 'Read and write' 권한만 준 fine-grained 토큰을 씁니다.
+ * 넣은 뒤 watchDispatchTest 로 시험합니다. 토큰이 만료되거나 실행이 거절되면 'GitHub 토큰' 메일이 갑니다.
  */
 
 var WATCH_SNAPSHOT_URL = 'https://best15993232-sudo.github.io/flower-sise/data/snapshot.json';
@@ -23,6 +24,7 @@ var WATCH_REPO = 'best15993232-sudo/flower-sise';
 var WATCH_WORKFLOW = 'snapshot.yml';
 var WATCH_LAG_MIN = 120;          // 시세 파일이 이만큼 늦으면 문제
 var WATCH_LAG_TOKEN_MIN = 240;    // GH_TOKEN 이 있으면 직접 실행해 보고, 이만큼 늦을 때만 메일
+var WATCH_DISPATCH_MIN = 20;      // GH_TOKEN 이 있으면 시세 파일이 이만큼 늦을 때 직접 실행
 var WATCH_JOB_MIN = 60;           // 주간 작업 '진행 중'이 이만큼 넘으면 문제
 var WATCH_RESUME_MIN = 15;        // 주간 작업이 이만큼 아무 진행이 없으면 이어 하기를 다시 걸어 줌
 var WATCH_REPEAT_MS = 6 * 60 * 60 * 1000;
@@ -152,7 +154,14 @@ function watchSnapshot_(ss, tz, problems, dry) {
 
   var sinceMin = Math.round((Date.now() - watchParse_(sheetKey).getTime()) / 60000);
   var token = PropertiesService.getScriptProperties().getProperty('GH_TOKEN');
-  if (token && sinceMin > 30 && !dry) watchDispatch_(token);
+  if (token && sinceMin > WATCH_DISPATCH_MIN && !dry) {
+    var code = watchDispatch_(token);
+    if (code !== 204) {
+      problems.token = 'GitHub 토큰(GH_TOKEN)으로 시세 파일 작업을 실행하지 못했습니다 (응답 ' + code + ').' +
+        '\n  401 이면 토큰이 만료됐거나 잘못 넣은 것, 403·404 면 권한(Actions 읽기·쓰기)이나 저장소 선택을 확인하세요.' +
+        '\n  → 새 토큰을 만들어 스크립트 속성 GH_TOKEN 값을 바꾼 뒤 watchDispatchTest 를 실행해 보세요.';
+    }
+  }
   if (sinceMin <= (token ? WATCH_LAG_TOKEN_MIN : WATCH_LAG_MIN)) return;
 
   problems.snapshot = '사이트 시세 파일이 ' + sinceMin + '분째 시트를 따라오지 못했습니다.' +
@@ -176,7 +185,20 @@ function watchDispatch_(token) {
     payload: JSON.stringify({ ref: 'main' }),
     muteHttpExceptions: true
   });
-  Logger.log('시세 파일 작업 직접 실행: 응답 ' + res.getResponseCode());
+  Logger.log('시세 파일 작업 직접 실행: 응답 ' + res.getResponseCode() + ' (204 면 성공)');
+  return res.getResponseCode();
+}
+
+/** GH_TOKEN 시험용. 실행하면 '시세 파일 미리 만들기'를 한 번 돌립니다. 204 면 성공. */
+function watchDispatchTest() {
+  var token = PropertiesService.getScriptProperties().getProperty('GH_TOKEN');
+  if (!token) return '스크립트 속성 GH_TOKEN 이 없습니다.';
+  var code = watchDispatch_(token);
+  var msg = code === 204
+    ? '성공 (204). GitHub Actions 탭에 "시세 파일 미리 만들기"가 workflow_dispatch 로 하나 생겼을 거예요.'
+    : '실패 (응답 ' + code + '). 401: 토큰 만료·오타, 403·404: Actions 권한이나 저장소 선택을 확인하세요.';
+  Logger.log(msg);
+  return msg;
 }
 
 
@@ -221,7 +243,8 @@ function watchTo_() {
 }
 
 function watchLabel_(code) {
-  return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연' }[code] || code;
+  return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연',
+    token: 'GitHub 토큰' }[code] || code;
 }
 
 function watchText_(problems) {
