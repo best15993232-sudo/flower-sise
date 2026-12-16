@@ -137,6 +137,13 @@ function updateTodayOnly() {
     fetchInto_(requireSheet_(ss, '원자료'), [today], tz, '오늘', TODAY_BLOCK, false);
     stamp_(ss, STAMP_TODAY);
 
+    // 금요일 확정 뒤에는 방금 받은 금요일 경매로 기준주 금요일 칸도 채웁니다. 실패해도 오늘 갱신은 성공.
+    try {
+      fridayTopUp_(ss, tz);
+    } catch (e) {
+      Logger.log('금요일 채우기 실패: ' + (e.message || e));
+    }
+
     // 이번 주 월·수·금도 함께 저장. 실패해도 오늘 갱신은 성공으로 끝냅니다.
     try {
       thisWeekInto_(ss, tz);
@@ -453,6 +460,7 @@ function fetchInto_(sheet, dates, tz, label, startBlock, requireAny) {
  * 금요일 경매가 다 들어오면 이번 주를 '기준주'로 바꿉니다.
  * 설정 B22 에 확정한 금요일을 적고, B5 수식이 그 날짜를 보고 기준주를 옮깁니다.
  * 12시에 자료가 덜 들어왔으면 16시에 다시 시도합니다.
+ * 12시에 확정됐으면 16시·18시에는 금요일 경매만 다시 받아 기준주 금요일 칸을 채웁니다 (fridayTopUp_).
  * 받는 일은 아래 '주간 작업 나눠 받기'가 합니다.
  */
 
@@ -472,9 +480,48 @@ function fridayPublishWeek() {
   }
   var marked = requireSheet_(ss, '설정').getRange('B22').getValue();
   if (marked instanceof Date && dayKey_(marked, tz) === dayKey_(now, tz)) {
-    return '이미 이번 주 확정 처리가 완료됐습니다.';
+    // 12시 확정 때는 금요일 경매가 덜 들어와 있습니다 (2026-12-11: 국화 16%, 스톡크 1% 미만).
+    // 16시에는 오늘 경매를 다시 받아 기준주 금요일 칸을 채웁니다 (updateTodayOnly → fridayTopUp_).
+    updateTodayOnly();
+    return '이미 확정됨. 금요일 경매를 다시 받아 기준주 금요일 칸을 채웠습니다.';
   }
   return startJob_('friday');
+}
+
+/**
+ * 금요일 확정 뒤, 원자료 '오늘' 블록(방금 받은 금요일 경매)을
+ * 원자료 기준주 금요일 블록(3번째)과 추이원자료 맨 끝 블록으로 복사합니다.
+ * 확정할 때 금요일 경매가 덜 들어와 있던 것을 월요일 새벽까지 기다리지 않고 채우려는 것입니다.
+ * 날짜가 모두 같고, 새 자료 건수가 기존 이상일 때만 복사합니다. 주간 작업이 진행 중이면 하지 않습니다.
+ */
+function fridayTopUp_(ss, tz) {
+  if (readJob_()) return '';
+  var setting = requireSheet_(ss, '설정');
+  var marked = setting.getRange('B22').getValue();
+  var today = setting.getRange('C17').getValue();
+  var weekFri = setting.getRange('C10').getValue();
+  if (!(marked instanceof Date) || !(today instanceof Date) || !(weekFri instanceof Date)) return '';
+  var key = dayKey_(today, tz);
+  if (dayKey_(marked, tz) !== key || dayKey_(weekFri, tz) !== key) return '';
+
+  var raw = requireSheet_(ss, '원자료');
+  var fresh = countRows_(raw, TODAY_BLOCK);
+  var old = countRows_(raw, 2);
+  if (fresh === 0 || fresh < old) {
+    Logger.log('금요일 채우기 건너뜀: 새 ' + fresh + '건, 기존 ' + old + '건');
+    return '';
+  }
+  copyBlocks_(raw, TODAY_BLOCK, raw, 2, 1);
+
+  var trend = requireSheet_(ss, '추이원자료');
+  var last = TREND_BLOCKS - 1;
+  var trendDay = trend.getRange(1, last * BLOCK_WIDTH + 1).getValue();
+  if (trendDay instanceof Date && dayKey_(trendDay, tz) === key) {
+    copyBlocks_(raw, TODAY_BLOCK, trend, last, 1);
+  }
+  SpreadsheetApp.flush();
+  Logger.log('금요일 채우기: ' + old + '건 → ' + fresh + '건');
+  return '금요일 ' + old + '건 → ' + fresh + '건';
 }
 
 
