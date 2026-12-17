@@ -6,6 +6,8 @@
  *     (이번 일처럼 제목은 11/23 주인데 내용은 11/16 주인 경우), 또는 지난 날인데 '집계 없음'
  *  2. 주간 작업 고장: 설정 23행이 '실패', '진행 중'이 1시간 넘게 이어짐,
  *     '보류'가 금요일 17시가 지나도 남아 있음
+ *  4. aT 자료 늦음: 이번 주 월·수·금 본경매가 다음 날 12시가 지나도 '이번주원자료'에 비어 있음
+ *     (2026-12-16 수요일 자료를 aT가 다음 날까지 주지 않았던 경우. 공휴일이면 무시)
  *  3. 사이트 시세 파일 지연: 시트 시세 집계(25행)는 새로 됐는데
  *     사이트 snapshot.json 의 집계 시각이 2시간 넘게 따라오지 못함 (GitHub 예약 작업이 밀린 경우)
  *
@@ -31,14 +33,15 @@ var WATCH_JOB_MIN = 60;           // 주간 작업 '진행 중'이 이만큼 넘
 var WATCH_RESUME_MIN = 15;        // 주간 작업이 이만큼 아무 진행이 없으면 이어 하기를 다시 걸어 줌
 var WATCH_REPEAT_MS = 6 * 60 * 60 * 1000;
 var WATCH_EXPIRE_DAYS = 7;        // 토큰 만료 며칠 전부터 알릴지
-var WATCH_REPEAT_CODE_MS = { tokenExpire: 24 * 60 * 60 * 1000 }; // 이 문제는 하루 한 번만
+var WATCH_LATE_HOUR = 12;         // 본경매 다음 날 이 시각(서울)까지 aT 자료가 없으면 알림
+var WATCH_REPEAT_CODE_MS = { tokenExpire: 24 * 60 * 60 * 1000, late: 24 * 60 * 60 * 1000 }; // 하루 한 번만
 var WATCH_PROP = 'WATCH_STATE';
 
 function watchHealth() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
     try {
       check(ss, tz, problems);
     } catch (e) {
@@ -64,7 +67,7 @@ function watchHealthDry_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
     try { check(ss, tz, problems, true); }
     catch (e) { problems['check_' + check.name] = '검사 중 오류: ' + String(e.message || e).slice(0, 200); }
   });
@@ -98,6 +101,32 @@ function watchRaw_(ss, tz, problems) {
   if (bad.length) {
     problems.raw = '원자료가 설정 날짜와 맞지 않아 지난주 비교값이 빠집니다.\n  - ' + bad.join('\n  - ') +
       '\n  → 시트 메뉴 경매 데이터 > 원자료 갱신 을 실행하고 설정 23행이 완료가 되는지 보세요.';
+  }
+}
+
+/** 이번 주 월·수·금 본경매가 다음 날 12시가 지나도 비어 있으면 알림 (aT 자료 늦음) */
+function watchLate_(ss, tz, problems) {
+  var sheet = ss.getSheetByName(THIS_WEEK_SHEET);
+  if (!sheet) return;
+  var now = Date.now();
+  var head = sheet.getRange(1, 1, 2, 3 * BLOCK_WIDTH).getValues();
+  var names = ['월', '수', '금'];
+  var late = [];
+  for (var b = 0; b < 3; b++) {
+    var d = head[0][b * BLOCK_WIDTH];
+    if (!(d instanceof Date)) continue;
+    var key = dayKey_(d, tz);
+    var due = watchParse_(key + ' 00:00').getTime() + (24 + WATCH_LATE_HOUR) * 3600000;
+    if (now < due) continue;
+    var got = head[1][b * BLOCK_WIDTH];
+    if (got instanceof Date || /^\d{4}-\d\d-\d\d/.test(String(got))) continue; // 자료 있음
+    late.push(key + '(' + names[b] + '): ' + (got === '' ? '빈칸' : got));
+  }
+  if (late.length) {
+    problems.late = 'aT가 이번 주 본경매 자료를 다음 날까지 주지 않았습니다. 사이트 최신 날짜가 그 전날에 머뭅니다.\n  - ' +
+      late.join('\n  - ') +
+      '\n  공휴일이라 경매가 없던 날이면 무시하세요. 시트는 하루 4번 다시 받으므로 aT에 올라오면 저절로 채워집니다.' +
+      '\n  → 다른 시세 사이트나 aT 화훼유통정보에 그날 값이 있는데도 계속 비면, 메뉴 경매 데이터 > 이번 주 경매 갱신 을 실행해 보세요.';
   }
 }
 
@@ -267,7 +296,7 @@ function watchTo_() {
 
 function watchLabel_(code) {
   return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연',
-    token: 'GitHub 토큰', tokenExpire: 'GitHub 토큰 만료 예정' }[code] || code;
+    token: 'GitHub 토큰', late: 'aT 자료 늦음', tokenExpire: 'GitHub 토큰 만료 예정' }[code] || code;
 }
 
 function watchText_(problems) {
