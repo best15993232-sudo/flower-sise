@@ -8,6 +8,8 @@
  *     '보류'가 금요일 17시가 지나도 남아 있음
  *  4. aT 자료 늦음: 이번 주 월·수·금 본경매가 다음 날 12시가 지나도 '이번주원자료'에 비어 있음
  *     (2026-12-16 수요일 자료를 aT가 다음 날까지 주지 않았던 경우. 공휴일이면 무시)
+ *  5. 노트북 중계: 노트북에 부탁한 날짜가 40분 넘게 안 채워짐, 노트북이 3시간 넘게 연락 없음
+ *     (스크립트 속성 RELAY_TOKEN 이 있을 때만. Relay.gs 참고)
  *  3. 사이트 시세 파일 지연: 시트 시세 집계(25행)는 새로 됐는데
  *     사이트 snapshot.json 의 집계 시각이 2시간 넘게 따라오지 못함 (GitHub 예약 작업이 밀린 경우)
  *
@@ -35,13 +37,15 @@ var WATCH_REPEAT_MS = 6 * 60 * 60 * 1000;
 var WATCH_EXPIRE_DAYS = 7;        // 토큰 만료 며칠 전부터 알릴지
 var WATCH_LATE_HOUR = 12;         // 본경매 다음 날 이 시각(서울)까지 aT 자료가 없으면 알림
 var WATCH_REPEAT_CODE_MS = { tokenExpire: 24 * 60 * 60 * 1000, late: 24 * 60 * 60 * 1000 }; // 하루 한 번만
+var WATCH_RELAY_NEED_MIN = 40;    // 노트북에 부탁한 날짜가 이만큼 안 채워지면 알림
+var WATCH_RELAY_SEEN_MIN = 180;   // 노트북이 이만큼 연락이 없으면 알림 (10분마다 묻는 것이 정상)
 var WATCH_PROP = 'WATCH_STATE';
 
 function watchHealth() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_, watchRelay_].forEach(function (check) {
     try {
       check(ss, tz, problems);
     } catch (e) {
@@ -67,7 +71,7 @@ function watchHealthDry_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_, watchRelay_].forEach(function (check) {
     try { check(ss, tz, problems, true); }
     catch (e) { problems['check_' + check.name] = '검사 중 오류: ' + String(e.message || e).slice(0, 200); }
   });
@@ -254,6 +258,27 @@ function watchDispatchTest() {
 }
 
 
+/* ---------- 5. 노트북 중계 ---------- */
+
+function watchRelay_(ss, tz, problems) {
+  if (!relayEnabled_()) return;
+  var now = Date.now();
+  var state = relayState_();
+  var need = relayNeedMap_();
+  var late = Object.keys(need).filter(function (k) { return now - need[k] > WATCH_RELAY_NEED_MIN * 60000; });
+  var seen = state.seen ? Utilities.formatDate(new Date(state.seen), tz, 'MM-dd HH:mm') : '없음';
+  var last = '\n  노트북 마지막 연락: ' + seen + '\n  마지막 결과 (설정 26행): ' + (state.msg || '없음');
+  var fix = '\n노트북이 켜져 있고 인터넷이 되는지, 작업 스케줄러의 FlowerRelay 작업이 돌고 있는지 확인하세요.';
+  if (!state.seen || now - state.seen > WATCH_RELAY_SEEN_MIN * 60000) {
+    problems.relay = '노트북이 ' + Math.round(WATCH_RELAY_SEEN_MIN / 60) + '시간 넘게 시트에 연락하지 않았습니다.' +
+      (late.length ? ' 못 받은 aT 날짜: ' + late.sort().join(', ') : '') + last + fix;
+  } else if (late.length) {
+    problems.relay = 'aT가 시트를 막아서 노트북에 부탁한 날짜를 ' + WATCH_RELAY_NEED_MIN + '분 넘게 못 받았습니다: ' +
+      late.sort().join(', ') + last + fix;
+  }
+}
+
+
 /* ---------- 메일 ---------- */
 
 function watchNotify_(problems, tz) {
@@ -296,7 +321,8 @@ function watchTo_() {
 
 function watchLabel_(code) {
   return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연',
-    token: 'GitHub 토큰', late: 'aT 자료 늦음', tokenExpire: 'GitHub 토큰 만료 예정' }[code] || code;
+    token: 'GitHub 토큰', late: 'aT 자료 늦음', tokenExpire: 'GitHub 토큰 만료 예정',
+    relay: '노트북 중계' }[code] || code;
 }
 
 function watchText_(problems) {

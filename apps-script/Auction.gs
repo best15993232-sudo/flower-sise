@@ -407,28 +407,21 @@ function ensureColumns_(sheet, lastCol) {
  * requireAny가 true면 모든 날짜가 비었을 때 인증 실패로 보고 오류를 냅니다.
  */
 function fetchInto_(sheet, dates, tz, label, startBlock, requireAny) {
-  var responses = UrlFetchApp.fetchAll(dates.map(function (date) {
-    return { url: atUrl_(date, tz), muteHttpExceptions: true, followRedirects: true };
-  }));
+  // aT에서 직접 받고, 막히면 노트북이 보낸 자료를 씁니다 (Relay.gs)
+  var days = relayFetchDays_(dates, tz, label);
 
   var todayKey = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   var parsed = [];
   var maxRows = 0;
   var emptyCount = 0;
 
-  for (var i = 0; i < responses.length; i++) {
-    var day = Utilities.formatDate(dates[i], tz, 'yyyy-MM-dd');
-    if (responses[i].getResponseCode() !== 200) {
-      throw new Error(label + ' ' + day + ': 응답 코드 ' + responses[i].getResponseCode());
-    }
-    var result = parseItems_(responses[i].getContentText());
-    if (result.note) throw new Error(label + ' ' + day + ': ' + result.note);
-    if (!result.rows.length) emptyCount++;
-    maxRows = Math.max(maxRows, result.rows.length);
-    parsed.push(result.rows);
+  for (var i = 0; i < days.length; i++) {
+    if (!days[i].length) emptyCount++;
+    maxRows = Math.max(maxRows, days[i].length);
+    parsed.push(days[i]);
   }
 
-  if (requireAny && emptyCount === responses.length) {
+  if (requireAny && emptyCount === days.length) {
     throw new Error(label + ': 모든 날짜가 비었습니다. ' + PROP_KEY +
       '를 확인하고 logAtFields() 로 응답을 점검하세요.');
   }
