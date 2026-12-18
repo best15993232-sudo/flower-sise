@@ -49,6 +49,7 @@ function onOpen() {
     .addItem('원자료 갱신 (나눠서 받음, 설정 23행 확인)', 'menuWeek_')
     .addItem('추이원자료 갱신 (약 1분)', 'menuTrend_')
     .addItem('시세 집계 다시 만들기 (약 30초)', 'menuIndex_')
+    .addItem('aT 자료 붙여 넣기 (aT가 막혔을 때)', 'relayPasteDialog')
     .addSeparator()
     .addItem('주간 작업 이어서 하기', 'menuJobContinue_')
     .addItem('주간 작업 취소', 'menuJobCancel_')
@@ -407,28 +408,21 @@ function ensureColumns_(sheet, lastCol) {
  * requireAny가 true면 모든 날짜가 비었을 때 인증 실패로 보고 오류를 냅니다.
  */
 function fetchInto_(sheet, dates, tz, label, startBlock, requireAny) {
-  var responses = UrlFetchApp.fetchAll(dates.map(function (date) {
-    return { url: atUrl_(date, tz), muteHttpExceptions: true, followRedirects: true };
-  }));
+  // aT에서 직접 받고, 막히면 붙여 넣은 자료나 이미 받아 둔 자료를 씁니다 (Relay.gs)
+  var days = relayFetchDays_(dates, tz, label);
 
   var todayKey = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   var parsed = [];
   var maxRows = 0;
   var emptyCount = 0;
 
-  for (var i = 0; i < responses.length; i++) {
-    var day = Utilities.formatDate(dates[i], tz, 'yyyy-MM-dd');
-    if (responses[i].getResponseCode() !== 200) {
-      throw new Error(label + ' ' + day + ': 응답 코드 ' + responses[i].getResponseCode());
-    }
-    var result = parseItems_(responses[i].getContentText());
-    if (result.note) throw new Error(label + ' ' + day + ': ' + result.note);
-    if (!result.rows.length) emptyCount++;
-    maxRows = Math.max(maxRows, result.rows.length);
-    parsed.push(result.rows);
+  for (var i = 0; i < days.length; i++) {
+    if (!days[i].length) emptyCount++;
+    maxRows = Math.max(maxRows, days[i].length);
+    parsed.push(days[i]);
   }
 
-  if (requireAny && emptyCount === responses.length) {
+  if (requireAny && emptyCount === days.length) {
     throw new Error(label + ': 모든 날짜가 비었습니다. ' + PROP_KEY +
       '를 확인하고 logAtFields() 로 응답을 점검하세요.');
   }
@@ -703,11 +697,18 @@ function runJob_(job, t0) {
         g.keys.map(keyDate_), tz, name + (g.t === 'raw' ? ' 원자료' : ' 추이'), g.start, g.must);
     } catch (e) {
       job.lastError = String(e.message || e).slice(0, 150);
+      if (e.relayWait) {
+        // aT가 막혀서 사용자가 붙여 넣기를 기다림 (Relay.gs). 실패로 끝내지 않고 1시간마다 다시 봅니다.
+        job.tries = 0;
+        job.waiting = true;
+        return pauseJob_(ss, tz, job, RELAY_WAIT_SEC, 'aT 자료 붙여 넣기 기다리는 중 (메뉴 경매 데이터 > aT 자료 붙여 넣기)');
+      }
       return pauseJob_(ss, tz, job, JOB_RETRY_SEC,
         '오류, 5분 뒤 다시 시도 (' + job.tries + '/' + JOB_MAX_TRIES + ') ' + job.lastError);
     }
     job.tries = 0;
     job.lastError = '';
+    job.waiting = false;
 
     // 금요일 건수 검사는 이번 주 월·수·금(블록 0~2)을 다 받은 뒤 한 번
     if (job.kind === 'friday' && g.t === 'raw' && g.start < 3 && g.start + g.keys.length >= 3) {

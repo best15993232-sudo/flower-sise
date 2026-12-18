@@ -8,6 +8,7 @@
  *     '보류'가 금요일 17시가 지나도 남아 있음
  *  4. aT 자료 늦음: 이번 주 월·수·금 본경매가 다음 날 12시가 지나도 '이번주원자료'에 비어 있음
  *     (2026-12-16 수요일 자료를 aT가 다음 날까지 주지 않았던 경우. 공휴일이면 무시)
+ *  5. aT 자료 붙여 넣기: aT가 시트를 막아 못 받은 지난 날짜가 있음 (Relay.gs, 메뉴로 붙여 넣기)
  *  3. 사이트 시세 파일 지연: 시트 시세 집계(25행)는 새로 됐는데
  *     사이트 snapshot.json 의 집계 시각이 2시간 넘게 따라오지 못함 (GitHub 예약 작업이 밀린 경우)
  *
@@ -35,13 +36,14 @@ var WATCH_REPEAT_MS = 6 * 60 * 60 * 1000;
 var WATCH_EXPIRE_DAYS = 7;        // 토큰 만료 며칠 전부터 알릴지
 var WATCH_LATE_HOUR = 12;         // 본경매 다음 날 이 시각(서울)까지 aT 자료가 없으면 알림
 var WATCH_REPEAT_CODE_MS = { tokenExpire: 24 * 60 * 60 * 1000, late: 24 * 60 * 60 * 1000 }; // 하루 한 번만
+var WATCH_RELAY_NEED_MIN = 40;    // aT가 막혀 못 받은 지난 날짜가 이만큼 붙여 넣기를 기다리면 알림
 var WATCH_PROP = 'WATCH_STATE';
 
 function watchHealth() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_, watchRelay_].forEach(function (check) {
     try {
       check(ss, tz, problems);
     } catch (e) {
@@ -67,7 +69,7 @@ function watchHealthDry_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = tz_(ss);
   var problems = {};
-  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_].forEach(function (check) {
+  [watchRaw_, watchLate_, watchJob_, watchSnapshot_, watchTokenDate_, watchRelay_].forEach(function (check) {
     try { check(ss, tz, problems, true); }
     catch (e) { problems['check_' + check.name] = '검사 중 오류: ' + String(e.message || e).slice(0, 200); }
   });
@@ -144,7 +146,7 @@ function watchJob_(ss, tz, problems, dry) {
     var waiting = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === JOB_FN; });
     if (!dry && !waiting && idle > WATCH_RESUME_MIN) scheduleJob_(60);
     var mins = Math.round((Date.now() - job.startedAt) / 60000);
-    if (mins > WATCH_JOB_MIN) {
+    if (mins > WATCH_JOB_MIN && !job.waiting) { // 붙여 넣기를 기다리는 중이면 5번 알림이 맡음
       problems.job = JOB_NAMES[job.kind] + ' 작업이 ' + mins + '분째 끝나지 않았습니다. (설정 23행: ' + status + ')' +
         '\n  → Apps Script 실행 기록에서 jobContinue 오류를 확인하세요.';
     }
@@ -254,6 +256,21 @@ function watchDispatchTest() {
 }
 
 
+/* ---------- 5. aT 자료 붙여 넣기 ---------- */
+
+function watchRelay_(ss, tz, problems) {
+  var now = Date.now();
+  var todayKey = dayKey_(new Date(), tz);
+  var need = relayNeedMap_();
+  var late = Object.keys(need).filter(function (k) {
+    return k < todayKey && now - need[k] > WATCH_RELAY_NEED_MIN * 60000;
+  }).sort();
+  if (!late.length) return;
+  problems.relay = 'aT가 시트를 막아서 아래 날짜를 받지 못했습니다. 붙여 넣어 주세요: ' + late.join(', ') +
+    '\n  → 시트 메뉴 경매 데이터 > aT 자료 붙여 넣기';
+}
+
+
 /* ---------- 메일 ---------- */
 
 function watchNotify_(problems, tz) {
@@ -296,7 +313,8 @@ function watchTo_() {
 
 function watchLabel_(code) {
   return { raw: '비교 자료 빠짐', job: '주간 작업', snapshot: '사이트 시세 파일 지연',
-    token: 'GitHub 토큰', late: 'aT 자료 늦음', tokenExpire: 'GitHub 토큰 만료 예정' }[code] || code;
+    token: 'GitHub 토큰', late: 'aT 자료 늦음', tokenExpire: 'GitHub 토큰 만료 예정',
+    relay: 'aT 자료 붙여 넣기' }[code] || code;
 }
 
 function watchText_(problems) {
