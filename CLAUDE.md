@@ -35,10 +35,10 @@ aT 오픈API
   - `Auction.gs`: aT에서 경매 자료 받기. 원자료 10블록, 추이원자료 24블록(8주), 이번주원자료 3블록
     - 금요일 확정·월요일 다시 받기는 날짜 하나씩 나눠 숨긴 탭 `받는중_원자료`, `받는중_추이` 에 먼저 받고, 다 받은 뒤 한 번에 옮김 (`jobContinue` 가 1분 뒤 이어 함, 할 일은 스크립트 속성 `WEEK_JOB`). 한 번에 받으면 6분 제한에 걸려 2026-11-27·30 에 실패했음. 받기 전에 7분 뒤 이어 하기를 먼저 걸어 두어, aT 응답이 멈춰 끊겨도 저절로 다시 함 (같은 날짜 6번 실패하면 23행 실패)
   - `Watch.gs`: 고장 알림 메일(`watchHealth`, 1시간마다). 비교 자료 빠짐, aT 자료 늦음(이번 주 월·수·금이 다음 날 12시까지 비어 있음), 주간 작업 실패·멈춤, 사이트 시세 파일 지연. 받는 사람은 스크립트 속성 `ALERT_EMAIL` (없으면 팀 계정). 시험은 `watchTest`
-  - `Relay.gs`: 노트북 중계. 2026-12-18 부터 aT 방화벽이 구글·GitHub 서버를 'Block Page'로 막음 (한국 인터넷은 됨). 직접 받기가 막히면 숨긴 탭 `중계자료` 에 노트북이 보낸 자료를 쓰고, 없으면 스크립트 속성 `RELAY_NEED` 에 날짜를 적어 노트북에 부탁함. 노트북은 웹 앱 `doPost` 로 need·push·done. 결과는 설정 26행, 40분 넘게 못 채우거나 노트북이 3시간 연락 없으면 `watchHealth` 가 '노트북 중계' 메일. 비밀번호는 스크립트 속성 `RELAY_TOKEN` (없으면 중계 꺼짐, 어디에도 옮겨 적지 않음)
-    - 노트북 쪽: `tools/relay/install.ps1` (관리자 PowerShell 에서 설치, SYSTEM 작업 'FlowerRelay Main' 정해진 시각 + 'FlowerRelay Check' 10분마다), `tools/relay/relay.ps1`. 비밀 값은 `C:\ProgramData\FlowerRelay\secrets.json` 에 DPAPI(컴퓨터 범위)로 암호화, 폴더는 SYSTEM·관리자만. 기록 `relay.log`
+  - `Relay.gs`: aT가 막혔을 때 손으로 붙여 넣기. 2026-12-18 부터 aT 방화벽이 구글·GitHub 서버를 'Block Page'로 막음 (한국 인터넷 브라우저는 됨). 직접 받기가 막히면 숨긴 탭 `중계자료`(붙여 넣은 자료)나 이미 받아 둔 탭(지난 날짜)에서 찾고, 화·목·토·일은 빈 날로 봄. 없으면 스크립트 속성 `RELAY_NEED` 에 날짜를 적음. 주간 작업은 실패로 끝내지 않고 1시간마다 다시 보며 기다림 (`job.waiting`)
+    - 사용자가 메뉴 '경매 데이터 > aT 자료 붙여 넣기' 창에서 날짜별 aT 링크를 열어 Ctrl+A·C 후 붙여 넣으면 1분 뒤 `relayApply` 가 오늘·이번 주 갱신과 주간 작업 이어 하기. 결과는 설정 26행. 지난 날짜가 40분 넘게 기다리면 `watchHealth` 가 'aT 자료 붙여 넣기' 메일
   - `PriceIndex.gs`: 모든 품목·품종 시세를 '시세집계' 탭에 미리 계산. 사이트가 읽는 `getPriceIndex`, `getCatalogDay`
-  - `Api.gs`: 사이트 창구(`doGet`). `doPost` 는 Relay.gs 에 있음. 읽기 함수 4개만 열려 있음(`getDashboardData`, `getPriceIndex`, `getCatalogDay`, `getFlowerNews`). 첫 화면 주요 품목 목록 `DASH_MAIN`
+  - `Api.gs`: 사이트 창구(`doGet`). 읽기 함수 4개만 열려 있음(`getDashboardData`, `getPriceIndex`, `getCatalogDay`, `getFlowerNews`). 첫 화면 주요 품목 목록 `DASH_MAIN`
   - `News.gs`: 구글 뉴스에서 꽃 시장 기사 찾기 (6시간 저장)
 - 스크립트 속성: `AT_API_KEY` (aT 서비스키). 이 값은 어디에도 옮겨 적지 않습니다.
 - 스크립트 속성 `GH_TOKEN`: GitHub fine-grained 토큰 (flower-sise 저장소 하나, Actions 읽기·쓰기만). GitHub 예약이 밀려 시세 파일이 20분 넘게 늦으면 `watchHealth` 가 '시세 파일 미리 만들기'를 직접 실행. 만료되면 'GitHub 토큰' 알림 메일 → 새로 만들어 값만 바꾸고 `watchDispatchTest` 로 시험. 이 값도 어디에도 옮겨 적지 않습니다.
@@ -50,7 +50,7 @@ aT 오픈API
   - `weeklyUpdate`: 월요일 5시. 원자료·추이 다시 받기 (금요일 확정이 실패했을 때 안전장치)
   - `watchHealth`: 1시간마다. 고장 알림
   - 시세 집계는 자료를 받은 뒤 1분 뒤에 따로 돔 (`piDeferredRefresh`)
-- 설정 탭: B5 기준일, C8~C17 비교 날짜(이번 주, 지난주, 작년 같은 주, 오늘), 18~25행 마지막 갱신 시각과 상태(23행 주간 작업: 진행 중, 완료, 보류, 실패), 26행 노트북 중계 마지막 보고, 27행 처음 설치 상태
+- 설정 탭: B5 기준일, C8~C17 비교 날짜(이번 주, 지난주, 작년 같은 주, 오늘), 18~25행 마지막 갱신 시각과 상태(23행 주간 작업: 진행 중, 완료, 보류, 실패), 26행 aT 자료 마지막 붙여 넣기, 27행 처음 설치 상태
 - 배포 규칙: 코드를 고친 뒤에는 **배포 > 배포 관리 > 수정(연필) > 버전 '새 버전'** 으로 올립니다.
   '새 배포'를 누르면 주소가 바뀌어 사이트가 끊깁니다. 웹 앱 액세스는 '모든 사용자' 그대로 둡니다.
 - 스프레드시트 파일 공유는 '제한됨'으로 둡니다. 웹 앱은 팀 계정 권한으로 돌아서 사이트에는 영향이 없습니다.
