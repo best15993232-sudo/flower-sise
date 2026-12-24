@@ -692,6 +692,7 @@ function runJob_(job, t0) {
       setJobStatus_(ss, '진행 중: ' + name + ' ' + job.next + '/' + job.groups.length + ' 묶음 · ' +
         what + ' 다시 시도 ' + job.tries + '/' + JOB_MAX_TRIES + ' · ' + nowText_(tz));
     }
+    relayStrict_ = job.kind === 'friday';
     try {
       fetchInto_(stageSheet_(ss, g.t === 'raw' ? STAGE_RAW : STAGE_TREND),
         g.keys.map(keyDate_), tz, name + (g.t === 'raw' ? ' 원자료' : ' 추이'), g.start, g.must);

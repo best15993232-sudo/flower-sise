@@ -26,6 +26,7 @@ var RELAY_NEED_KEEP_MS = 7 * 24 * 60 * 60 * 1000; // 이보다 오래된 '붙여
 var RELAY_APPLY_FN = 'relayApply';
 var RELAY_WAIT_SEC = 3600;              // 주간 작업이 붙여 넣기를 기다리며 다시 보는 간격
 var RELAY_SOURCES = ['이번주원자료', '원자료', '추이원자료'];
+var relayStrict_ = false;              // 금요일 확정 중이면 true (runJob_ 이 켬)
 
 
 /* ---------- aT 받기 (fetchInto_ 가 부름) ---------- */
@@ -80,8 +81,11 @@ function relayFetchDays_(dates, tz, label) {
     }
 
     var saved = relayRead_(keys[i], ctx);
+    // 금요일 확정은 이번 주 자료가 다 있어야 하므로, 비어 있으면 붙여 넣을 때까지 기다립니다.
+    if (saved && saved.need && !saved.rows.length && relayStrict_) saved = null;
     if (saved) {
-      out.push(saved);
+      out.push(saved.rows);
+      if (saved.need) want.push(keys[i]);
     } else {
       out.push(null);
       want.push(keys[i]);
@@ -97,7 +101,10 @@ function relayFetchDays_(dates, tz, label) {
     var job = readJob_();
     if (job) {
       job.groups.slice(job.next).forEach(function (g) {
-        g.keys.forEach(function (k) { if (want.indexOf(k) < 0 && !relayRead_(k, ctx)) want.push(k); });
+        g.keys.forEach(function (k) {
+          var r = relayRead_(k, ctx);
+          if (want.indexOf(k) < 0 && (!r || r.need)) want.push(k);
+        });
       });
     }
     var now = Date.now();
@@ -115,22 +122,29 @@ function relayFetchDays_(dates, tz, label) {
 }
 
 /**
- * aT에서 직접 못 받은 날짜의 자료. 없으면 null.
+ * aT에서 직접 못 받은 날짜의 자료: {rows, need}. 기다려야 하면 null.
  * 붙여 넣은 자료와 이미 받아 둔 자료(지난 날짜만) 중 건수가 많은 쪽을 씁니다.
- * 경매가 없는 요일은 빈 목록을 돌려줍니다.
+ *  - 경매가 없는 요일(화·목·토·일): 빈 목록
+ *  - 오늘·앞날인데 아직 없음: 빈 목록('집계 없음'). 오늘이면 붙여 넣을 날짜로 알려 둠 (need)
+ *    (2026-12-21~24: 앞날인 금요일이 없다고 이번 주 갱신 전체가 실패했던 것을 고침)
+ *  - 지난 날인데 없음: null (실패로 끝내고 붙여 넣기를 기다림)
+ *  - 붙여 넣은 자료가 0건: 다음 날 12시 전에 넣은 것이면 aT가 늦은 것일 수 있어 계속 알려 둠
  */
 function relayRead_(key, ctx) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var todayKey = dayKey_(new Date(), ctx.tz);
+  var auction = relayAuctionDay_(key);
   var best = null;
   var bestN = -1;
+  var pastedAt = 0;
 
   var sheet = ss.getSheetByName(RELAY_SHEET);
   if (sheet) {
     var head = relayHeads_(sheet).filter(function (h) { return h.key === key && h.at; })[0];
-    if (head) { best = { sheet: sheet, b: head.b }; bestN = head.n; }
+    if (head) { best = { sheet: sheet, b: head.b }; bestN = head.n; pastedAt = head.at; }
   }
 
-  if (key < dayKey_(new Date(), ctx.tz)) {
+  if (key < todayKey) {
     var found = relayIndex_(ctx)[key] || [];
     found.forEach(function (f) {
       var n = countRows_(f.sheet, f.b);
@@ -138,9 +152,18 @@ function relayRead_(key, ctx) {
     });
   }
 
-  if (!best) return relayAuctionDay_(key) ? null : [];
-  if (bestN <= 0) return [];
-  return best.sheet.getRange(2, best.b * BLOCK_WIDTH + 1, bestN, FIELD_COUNT).getValues();
+  if (bestN > 0) {
+    return { rows: best.sheet.getRange(2, best.b * BLOCK_WIDTH + 1, bestN, FIELD_COUNT).getValues(), need: false };
+  }
+  if (!auction) return { rows: [], need: false };
+  if (best) {
+    // 0건을 붙여 넣었음. 다음 날 12시가 지나서 넣은 0건이면 공휴일 등으로 보고 끝냅니다.
+    var settled = pastedAt >= keyDate_(key).getTime() + 24 * 3600000;
+    return { rows: [], need: !settled };
+  }
+  if (key > todayKey) return { rows: [], need: false };
+  if (key === todayKey) return { rows: [], need: true };
+  return null;
 }
 
 /** 원자료·이번주원자료·추이원자료의 블록별 첫 자료 날짜 → [{sheet, b}] (한 번 실행에 한 번만 읽음) */
