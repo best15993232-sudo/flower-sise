@@ -26,7 +26,7 @@ var RELAY_NEED_KEEP_MS = 7 * 24 * 60 * 60 * 1000; // 이보다 오래된 '붙여
 var RELAY_APPLY_FN = 'relayApply';
 var RELAY_WAIT_SEC = 3600;              // 주간 작업이 붙여 넣기를 기다리며 다시 보는 간격
 var RELAY_SOURCES = ['이번주원자료', '원자료', '추이원자료'];
-var relayStrict_ = false;              // 금요일 확정 중이면 true (runJob_ 이 켬)
+var relayStrict_ = '';                 // 주간 작업 중이면 그 종류 (runJob_ 이 켬)
 
 
 /* ---------- aT 받기 (fetchInto_ 가 부름) ---------- */
@@ -38,7 +38,7 @@ function relayBlocked_(text) {
 /** 절화 경매가 있는 요일 (월·수·금) */
 function relayAuctionDay_(key) {
   var wd = keyDate_(key).getDay();
-  return wd === 1 || wd === 3 || wd === 5;
+  return (wd === 1 || wd === 3 || wd === 5) && !auctionHoliday_(key);
 }
 
 /**
@@ -62,6 +62,7 @@ function relayFetchDays_(dates, tz, label) {
   }
 
   var ctx = { tz: tz };
+  var todayKey = dayKey_(new Date(), tz);
   var out = [];
   var want = [];
   var done = [];
@@ -81,8 +82,11 @@ function relayFetchDays_(dates, tz, label) {
     }
 
     var saved = relayRead_(keys[i], ctx);
-    // 금요일 확정은 이번 주 자료가 다 있어야 하므로, 비어 있으면 붙여 넣을 때까지 기다립니다.
-    if (saved && saved.need && !saved.rows.length && relayStrict_) saved = null;
+    // 주간 작업은 지난 경매일이 아직 0건이면 붙여 넣을 때까지 기다립니다 (한 번 지나가면 다시 받지 않으므로).
+    // 2026-12-28: 12-23 을 0건으로 지나간 뒤에 1,088건을 붙여 넣어서 원자료·추이에 빠졌음.
+    // 금요일 확정은 오늘(금) 자료도 기다립니다.
+    if (saved && saved.need && !saved.rows.length && relayStrict_ &&
+        (keys[i] < todayKey || relayStrict_ === 'friday')) saved = null;
     if (saved) {
       out.push(saved.rows);
       if (saved.need) want.push(keys[i]);
@@ -200,12 +204,63 @@ function relaySaveNeed_(need) {
 }
 
 
+/**
+ * 붙여 넣은 자료(중계자료)가 원자료·추이원자료의 같은 날짜 칸보다 건수가 많으면 그 칸을 바꿉니다.
+ * 이미 지나간 날짜를 나중에 붙여 넣어도 비교 자료에 반영되게 하려는 것입니다.
+ * updateTodayOnly 와 주간 작업이 끝날 때 부릅니다. 주간 작업 중에는 하지 않습니다 (끝날 때 함).
+ */
+function relayPatchAll_(ss, tz) {
+  if (readJob_()) return [];
+  var store = ss.getSheetByName(RELAY_SHEET);
+  if (!store) return [];
+  var byKey = {};
+  relayHeads_(store).forEach(function (h) { if (h.key && h.n > 0) byKey[h.key] = h; });
+  if (!Object.keys(byKey).length) return [];
+
+  var targets = [];
+  var raw = ss.getSheetByName('원자료');
+  if (raw) {
+    requireSheet_(ss, '설정').getRange('C8:C17').getValues().forEach(function (r, b) {
+      if (r[0] instanceof Date) targets.push({ sheet: raw, b: b, key: dayKey_(r[0], tz) });
+    });
+  }
+  var trend = ss.getSheetByName('추이원자료');
+  if (trend) {
+    var row = trend.getRange(1, 1, 1, Math.min(TREND_BLOCKS * BLOCK_WIDTH, trend.getMaxColumns())).getValues()[0];
+    for (var b = 0; b * BLOCK_WIDTH < row.length; b++) {
+      var v = row[b * BLOCK_WIDTH];
+      if (v instanceof Date) targets.push({ sheet: trend, b: b, key: dayKey_(v, tz) });
+    }
+  }
+
+  var done = [];
+  targets.forEach(function (t) {
+    var h = byKey[t.key];
+    if (!h) return;
+    var have = countRows_(t.sheet, t.b);
+    if (h.n <= have) return;
+    var rows = store.getRange(2, h.b * BLOCK_WIDTH + 1, h.n, FIELD_COUNT).getValues();
+    var col = t.b * BLOCK_WIDTH + 1;
+    ensureRows_(t.sheet, h.n);
+    t.sheet.getRange(2, col, Math.max(t.sheet.getMaxRows() - 1, 1), FIELD_COUNT).clearContent();
+    t.sheet.getRange(2, col, h.n, FIELD_COUNT).setValues(rows);
+    done.push(t.sheet.getName() + ' ' + t.key + ' ' + have + '→' + h.n + '건');
+  });
+  if (done.length) {
+    SpreadsheetApp.flush();
+    Logger.log('붙여 넣은 자료 반영: ' + done.join(', '));
+  }
+  return done;
+}
+
+
 /* ---------- 붙여 넣기 창 (메뉴) ---------- */
 
 function relayPasteDialog() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var info = relayPasteInfo_(ss, tz_(ss));
-  var html = HtmlService.createHtmlOutput(relayDialogHtml_(info)).setWidth(620).setHeight(600);
+  var tpl = atUrl_(keyDate_('2000-01-01'), tz_(ss)); // 다른 날짜용 aT 주소 (날짜 자리만 바꿈)
+  var html = HtmlService.createHtmlOutput(relayDialogHtml_(info, tpl)).setWidth(620).setHeight(640);
   SpreadsheetApp.getUi().showModalDialog(html, 'aT 자료 붙여 넣기');
 }
 
@@ -377,7 +432,7 @@ function relayStore_(ss, key, rows) {
 
 /* ---------- 창 화면 ---------- */
 
-function relayDialogHtml_(info) {
+function relayDialogHtml_(info, tpl) {
   var esc = function (s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   };
@@ -396,19 +451,27 @@ function relayDialogHtml_(info) {
     '<li>그 탭에서 <b>Ctrl+A</b>, <b>Ctrl+C</b> 를 누르고 이 창으로 돌아와요.</li>' +
     '<li>아래 칸에 <b>Ctrl+V</b> 하고 <b>보내기</b>. 빨간 날짜를 모두 넣으면 끝이에요.</li></ol>' +
     (info.length ? rows : '<p>지금 붙여 넣을 날짜가 없어요.</p>') +
+    '<label class="row"><input type="radio" name="d" value="o"' + (info.length ? '' : ' checked') + '> 다른 날짜 ' +
+    '<input type="date" id="od" onchange="od()"> <a id="ol" href="#" target="_blank">aT 열기</a>' +
+    ' <span class="why">지난 날짜를 다시 넣을 때</span></label>' +
     '<textarea id="t" placeholder="여기에 aT 화면을 붙여 넣으세요 (Ctrl+V)"></textarea>' +
     '<button onclick="send()">보내기</button><button onclick="google.script.host.close()">닫기</button>' +
     '<div id="msg"></div><script>' +
     'var D=' + JSON.stringify(info).replace(/</g, '\\u003c') + ';' +
-    'function cur(){var r=document.querySelector("input[name=d]:checked");return r?Number(r.value):-1}' +
+    'var T=' + JSON.stringify(tpl || '').replace(/</g, '\\u003c') + ';' +
+    'function cur(){var r=document.querySelector("input[name=d]:checked");return r?(r.value==="o"?-2:Number(r.value)):-1}' +
+    'function curKey(){var i=cur();return i===-2?document.getElementById("od").value:(i>=0?D[i].key:"")}' +
+    'function od(){var v=document.getElementById("od").value;document.querySelector("input[value=o]").checked=true;' +
+    'document.getElementById("ol").href=v?T.replace("2000-01-01",v):"#";document.getElementById("t").value="";}' +
     'function pick(i){document.querySelectorAll("input[name=d]")[i].checked=true;document.getElementById("t").value="";}' +
     'function say(s){document.getElementById("msg").textContent=s}' +
-    'function send(){var i=cur();if(i<0){say("날짜를 먼저 고르세요.");return}var t=document.getElementById("t").value;' +
-    'if(!t.trim()){say("붙여 넣은 내용이 없어요.");return}say(D[i].key+" 보내는 중...");' +
+    'function send(){var i=cur(),k=curKey();if(!k){say("날짜를 먼저 고르세요.");return}var t=document.getElementById("t").value;' +
+    'if(!t.trim()){say("붙여 넣은 내용이 없어요.");return}say(k+" 보내는 중...");' +
     'google.script.run.withSuccessHandler(function(r){say(r.msg+(r.ok&&r.left?"\\n아직 넣을 날짜 "+r.left+"개":""));' +
-    'if(r.ok){document.getElementById("have"+i).textContent="방금 넣음";document.getElementById("t").value="";' +
+    'if(r.ok&&i>=0){document.getElementById("have"+i).textContent="방금 넣음";document.getElementById("t").value="";' +
     'var rows=document.querySelectorAll(".row");rows[i].classList.remove("need");' +
-    'for(var j=0;j<rows.length;j++){if(rows[j].classList.contains("need")){pick(j);break}}}})' +
-    '.withFailureHandler(function(e){say("실패: "+(e&&e.message||e))}).relayPaste(D[i].key,t)}' +
+    'for(var j=0;j<rows.length;j++){if(rows[j].classList.contains("need")){pick(j);break}}}' +
+    'if(r.ok&&i<0)document.getElementById("t").value="";})' +
+    '.withFailureHandler(function(e){say("실패: "+(e&&e.message||e))}).relayPaste(k,t)}' +
     '</script></body></html>';
 }

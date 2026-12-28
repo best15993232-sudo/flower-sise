@@ -118,6 +118,7 @@ function watchLate_(ss, tz, problems) {
     var d = head[0][b * BLOCK_WIDTH];
     if (!(d instanceof Date)) continue;
     var key = dayKey_(d, tz);
+    if (auctionHoliday_(key)) continue; // 공식 휴장일
     var due = watchParse_(key + ' 00:00').getTime() + (24 + WATCH_LATE_HOUR) * 3600000;
     if (now < due) continue;
     var got = head[1][b * BLOCK_WIDTH];

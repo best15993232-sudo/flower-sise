@@ -36,6 +36,11 @@ var STAMP_THIS_WEEK = { row: 24, label: '이번 주 원자료 마지막 갱신' 
 
 var THIS_WEEK_SHEET = '이번주원자료'; // 이번 주 월·수·금 3블록
 
+// aT 공식 안내로 확인된 양재 절화 경매 휴장일 (월·수·금 중). 새로 확인되면 여기에 더합니다.
+// 사이트 index.html 의 AUCTION_HOLIDAYS 도 같이 고칩니다.
+var AUCTION_HOLIDAYS = { '2027-01-01': '신정' };
+function auctionHoliday_(key) { return AUCTION_HOLIDAYS[key] || ''; }
+
 
 /* ---------- 시트 메뉴 ---------- */
 
@@ -137,6 +142,13 @@ function updateTodayOnly() {
     var today = requireSheet_(ss, '설정').getRange('C17').getValue();
     fetchInto_(requireSheet_(ss, '원자료'), [today], tz, '오늘', TODAY_BLOCK, false);
     stamp_(ss, STAMP_TODAY);
+
+    // 붙여 넣은 자료가 원자료·추이원자료보다 많으면 그 칸을 채웁니다 (Relay.gs). 실패해도 오늘 갱신은 성공.
+    try {
+      relayPatchAll_(ss, tz);
+    } catch (e) {
+      Logger.log('붙여 넣은 자료 반영 실패: ' + (e.message || e));
+    }
 
     // 금요일 확정 뒤에는 방금 받은 금요일 경매로 기준주 금요일 칸도 채웁니다. 실패해도 오늘 갱신은 성공.
     try {
@@ -692,11 +704,13 @@ function runJob_(job, t0) {
       setJobStatus_(ss, '진행 중: ' + name + ' ' + job.next + '/' + job.groups.length + ' 묶음 · ' +
         what + ' 다시 시도 ' + job.tries + '/' + JOB_MAX_TRIES + ' · ' + nowText_(tz));
     }
-    relayStrict_ = job.kind === 'friday';
+    relayStrict_ = job.kind;
     try {
       fetchInto_(stageSheet_(ss, g.t === 'raw' ? STAGE_RAW : STAGE_TREND),
         g.keys.map(keyDate_), tz, name + (g.t === 'raw' ? ' 원자료' : ' 추이'), g.start, g.must);
+      relayStrict_ = '';
     } catch (e) {
+      relayStrict_ = '';
       job.lastError = String(e.message || e).slice(0, 150);
       if (e.relayWait) {
         // aT가 막혀서 사용자가 붙여 넣기를 기다림 (Relay.gs). 실패로 끝내지 않고 1시간마다 다시 봅니다.
@@ -713,7 +727,7 @@ function runJob_(job, t0) {
 
     // 금요일 건수 검사는 이번 주 월·수·금(블록 0~2)을 다 받은 뒤 한 번
     if (job.kind === 'friday' && g.t === 'raw' && g.start < 3 && g.start + g.keys.length >= 3) {
-      var hold = fridayGuard_(ss);
+      var hold = fridayGuard_(ss, job);
       if (hold) {
         clearJob_();
         setJobStatus_(ss, '보류: ' + hold + ' · ' + nowText_(tz));
@@ -735,15 +749,21 @@ function runJob_(job, t0) {
  * 공식 '완료' 표시가 없으므로 건수로 확인합니다. (예전 금요일 확정과 같은 기준)
  * 받는중_원자료에 이번 주 월·수·금이 들어온 뒤 부릅니다. 문제없으면 빈 글자.
  */
-function fridayGuard_(ss) {
+function fridayGuard_(ss, job) {
   var stage = requireSheet_(ss, STAGE_RAW);
   var counts = [0, 1, 2].map(function (b) { return countRows_(stage, b); });
-  if (counts.some(function (n) { return n < 300; })) {
+  // 공식 휴장일(AUCTION_HOLIDAYS)은 비어 있어도 됩니다. 정상 경매일은 그대로 300건 이상이어야 합니다.
+  var keys = [0, 1, 2].map(function (b) {
+    var g = (job && job.groups || []).filter(function (x) { return x.t === 'raw' && x.start === b; })[0];
+    return g ? g.keys[0] : '';
+  });
+  var short = [0, 1, 2].filter(function (b) { return !auctionHoliday_(keys[b]) && counts[b] < 300; });
+  if (short.length) {
     return '월·수·금 중 경매 원자료 300건 미만: ' + counts.join('/') +
       '. 경매 종료를 확정할 수 없어 주간 전환을 보류합니다.';
   }
   var prior = countRows_(requireSheet_(ss, '원자료'), 2); // 지금 기준주의 금요일
-  if (prior >= 300 && counts[2] < prior * 0.55) {
+  if (!auctionHoliday_(keys[2]) && prior >= 300 && counts[2] < prior * 0.55) {
     return '금요일 경매 건수(' + counts[2] + ')가 지난주 금요일(' + prior +
       ')의 55% 미만입니다. 집계 진행 중일 수 있어 전환을 보류합니다.';
   }
@@ -798,6 +818,11 @@ function applyJob_(ss, tz, job) {
   clearJob_();
   setJobStatus_(ss, '완료 · ' + name + ' ' +
     (job.kind === 'friday' ? job.fridayKey : job.mondayKey + ' 주') + ' · ' + nowText_(tz));
+  try {
+    relayPatchAll_(ss, tz); // 받는 동안 늦게 붙여 넣은 자료가 있으면 반영 (Relay.gs)
+  } catch (e) {
+    Logger.log('붙여 넣은 자료 반영 실패: ' + (e.message || e));
+  }
   piScheduleRefresh_(); // 시세 집계는 1분 뒤 따로
   Logger.log(name + ' 완료');
   return name + ' 완료';
