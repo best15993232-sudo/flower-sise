@@ -562,7 +562,7 @@ const SHOW_PARTNER_LINKS=false; // 졸업식 사이트·부자재몰 연결 (fal
 // 광고 배너: img 가 비어 있거나 until(끝나는 날, 서울 기준, 그날까지 보임)이 지나면 '이 자리에 광고를 실어 보세요' 카드가 나와요
 // 배너 파일은 img/ads/ 에 (가로 1440 x 세로 480, JPG·PNG, 500KB 이하). 예: {img:'img/ads/가게이름-2026-12.jpg', link:'https://...', until:'2026-12-31'}
 // 이미지 대신 글자 배너로 하려면 img 를 비우고 text 를 채워요 (brand 는 title 안에서 색을 입힐 이름). 둘 다 비우면 문의 카드가 나와요
-const AD={img:'', link:'http://ebestflower.co.kr', until:'2027-01-31',
+const AD={img:'', link:'http://ebestflower.co.kr', until:'2027-01-08',
  text:{small:'전국 꽃배달 체인', title:'베스트플라워와 함께할 꽃집을 찾습니다', brand:'베스트플라워', sub:'가입 문의', tel:'1599-3232', btn:'지금 함께하기'}};
 const AD_FORM_URL='https://docs.google.com/forms/d/e/1FAIpQLSfJkKhhNP8_mymRhyIvKVzBp_ocZCFpHAXriDjk5D2G9MbkaA/viewform'; // 광고 문의 구글 폼 주소를 넣으면 하단과 계절 카드에 문의 버튼이 생겨요
 (function(){var p=document.getElementById('footAd');if(p&&AD_FORM_URL){p.innerHTML='광고 문의 <a href="'+AD_FORM_URL+'" target="_blank" rel="noopener">문의하기 ↗</a>';p.hidden=false}})(); // 광고 문의 구글 폼 주소 (비어 있으면 '문의 곧 열려요')
