@@ -643,7 +643,7 @@ function chart(r,labels,extra){
   +[0,.5,1].map(k=>`<line x1="${left}" x2="${w-right}" y1="${top+(h-top-bottom)*k}" y2="${top+(h-top-bottom)*k}" stroke="#D9CBB2" stroke-width="1" stroke-dasharray="3 5"/>`).join('')
   +paths.map(line).join('')
   +points.map(p=>`<circle cx="${xx(p.i)}" cy="${yy(p.v)}" r="3.6" fill="#FCF8F0" stroke="${INK}" stroke-width="1.8"/>`).join('')
-  +a.map((_,i)=>narrow&&i%2===(a.length%2)?'':`<text x="${xx(i)}" y="${h-8}" font-size="${FS}" text-anchor="middle" fill="#9A8F81">${esc(lab(i))}</text>`).join('')
+  +a.map((_,i)=>narrow&&i%2!==(slots-1)%2?'':`<text x="${xx(i)}" y="${h-8}" font-size="${FS}" text-anchor="middle" fill="#9A8F81">${esc(lab(i))}</text>`).join('')
   +exMark
   +hits.map(t=>`<rect class="hit" x="${(t.x-colW/2).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${h}" data-x="${t.x.toFixed(1)}" data-y="${t.y.toFixed(1)}" data-t="${esc(t.t)}" data-v="${fmt(t.v)}원" data-c="${t.c}" data-fs="${FS}"/>`).join('')
   +`</svg>${legend}`;
