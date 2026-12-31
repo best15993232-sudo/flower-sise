@@ -552,7 +552,7 @@ const favIndexKeys=()=>[...new Set([...FAV].map(favKey))];
 const SHOW_PARTNER_LINKS=false; // 졸업식 사이트·부자재몰 연결 (false면 숨김, 그 자리에 광고 문의 카드)
 // 광고 배너: img 가 비어 있거나 until(끝나는 날, 서울 기준, 그날까지 보임)이 지나면 '이 자리에 광고를 실어 보세요' 카드가 나와요
 // 배너 파일은 img/ads/ 에 (가로 1440 x 세로 480, JPG·PNG, 500KB 이하). 예: {img:'img/ads/가게이름-2026-12.jpg', link:'https://...', until:'2026-12-31'}
-const AD={img:'img/ads/bestflower-2027-01.png', link:'', until:'2027-01-31'};
+const AD={img:'img/ads/bestflower-2027-01.png', link:'http://ebestflower.co.kr', until:'2027-01-31'};
 const AD_FORM_URL='https://docs.google.com/forms/d/e/1FAIpQLSfJkKhhNP8_mymRhyIvKVzBp_ocZCFpHAXriDjk5D2G9MbkaA/viewform'; // 광고 문의 구글 폼 주소를 넣으면 하단과 계절 카드에 문의 버튼이 생겨요
 (function(){var p=document.getElementById('footAd');if(p&&AD_FORM_URL){p.innerHTML='광고 문의 <a href="'+AD_FORM_URL+'" target="_blank" rel="noopener">문의하기 ↗</a>';p.hidden=false}})(); // 광고 문의 구글 폼 주소 (비어 있으면 '문의 곧 열려요')
 const SEASON_SITE_URL=''; // 졸업식 꽃 판매 플래너 (꽃시세 전용 단축 링크)
